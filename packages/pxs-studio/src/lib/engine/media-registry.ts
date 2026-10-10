@@ -192,10 +192,13 @@ const VIDEO_MODELS: MediaModel[] = [
     brief:
       'FLUX.3 Video — the keyframe model. Takes a LIST of stills each pinned to a frame index, so an ' +
       'event can happen partway through a shot and resolve before it ends, which an opening/closing ' +
-      'pair cannot express. 5-20 second clips at 720p or 1080p. Verified live 2026-10-09; craft ' +
-      'profile awaits the research pass.',
+      'pair cannot express. 5-20 second clips at 720p or 1080p, WITH sound. Verified live 2026-10-09; ' +
+      'craft profile awaits the research pass.',
     video: {
-      maxDurationSec: 20, resolutions: ['720p', '1080p'], nativeAudio: false,
+      // nativeAudio was hand-typed as false. The first live keyframe render (2026-10-10, 10s) came
+      // back with a real AAC track — mean -21.7 dB, peaks at -0.6 dB — not silence. The output is
+      // the fact; the claim is corrected to match it.
+      maxDurationSec: 20, resolutions: ['720p', '1080p'], nativeAudio: true,
       motion: ['text', 'image-to-video', 'keyframe'],
       cameraControls: ['pan', 'tilt', 'dolly', 'tracking'],
       maxReferenceImages: 10,
