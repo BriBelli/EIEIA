@@ -353,6 +353,32 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
             </div>
           ) : null}
 
+          {/* THE MODEL LEADS. It decides everything under it — the duration cap, whether sound
+              exists, which frame slots the shot has — so it is chosen first and never below the fold. */}
+          {runnable.length > 1 && (
+            <div className="pxv-card">
+              <div className="pxv-card-label">Model</div>
+              <div className="pxv-chips">
+                {runnable.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className="pxv-chip"
+                    data-on={m.id === model?.id ? 'true' : 'false'}
+                    onClick={() => {
+                      setModelId(m.id);
+                      const cap = m.video?.maxDurationSec ?? 15;
+                      setDuration((d) => Math.min(d, cap));
+                    }}
+                    title={`${m.video?.maxDurationSec ?? '?'}s max · ${m.video?.nativeAudio ? 'synced audio' : 'no audio'}`}
+                  >
+                    {m.label.split('(')[0].trim()}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="pxv-card">
             <div className="pxv-card-label">Scene</div>
             <textarea
@@ -417,30 +443,6 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
                 durationSec={duration}
                 onChange={setFrames}
               />
-            </div>
-          )}
-
-          {runnable.length > 1 && (
-            <div className="pxv-card">
-              <div className="pxv-card-label">Model</div>
-              <div className="pxv-chips">
-                {runnable.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className="pxv-chip"
-                    data-on={m.id === model?.id ? 'true' : 'false'}
-                    onClick={() => {
-                      setModelId(m.id);
-                      const cap = m.video?.maxDurationSec ?? 15;
-                      setDuration((d) => Math.min(d, cap));
-                    }}
-                    title={`${m.video?.maxDurationSec ?? '?'}s max · ${m.video?.nativeAudio ? 'synced audio' : 'no audio'}`}
-                  >
-                    {m.label.split('(')[0].trim()}
-                  </button>
-                ))}
-              </div>
             </div>
           )}
 

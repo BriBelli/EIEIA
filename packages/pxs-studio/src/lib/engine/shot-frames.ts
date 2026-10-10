@@ -121,12 +121,12 @@ export function planFrames(model: MediaModel): FramePlan {
     },
     {
       slot: 'key',
-      label: 'Moments',
+      label: 'Mid-frames',
       // NATIVE: the model's own keyframe list, less the two ends (which travel in the same list).
       // ASKED-FOR: the still rides as a reference, so it shares the reference budget.
       capacity: kf ? Math.max(0, kf.max - 2) : Math.min(refCap, 4),
       unavailable: !kf && refCap === 0
-        ? `${model.label} takes no keyframes and no references, so a moment cannot be pinned — try FLUX.3 Video.`
+        ? `${model.label} takes no keyframes and no references, so a mid-frame cannot be pinned — try FLUX.3 Video.`
         : undefined,
       hint: kf
         ? 'A still the shot passes THROUGH at a chosen second — exact, not approximate.'
@@ -137,7 +137,7 @@ export function planFrames(model: MediaModel): FramePlan {
       label: 'References',
       capacity: refCap,
       unavailable: refCap === 0 ? `${model.label} takes no reference images.` : undefined,
-      hint: 'Character, style or objects to hold across the whole shot — not a moment in it.',
+      hint: 'Character, style or objects to hold across the whole shot — not one second of it.',
     },
   ];
 
@@ -154,7 +154,7 @@ export function planFrames(model: MediaModel): FramePlan {
           native: true,
           max: kf.max,
           fps: kf.fps,
-          why: `${model.label} takes up to ${kf.max} stills, each pinned to a moment in the shot — so an event can happen partway through and resolve before the clip ends.`,
+          why: `${model.label} takes up to ${kf.max} stills, each pinned to a second in the shot — so an event can happen partway through and resolve before the clip ends.`,
         }
       : {
           // NOT "impossible" — just not guaranteed. The image can ride along as a reference with the
@@ -195,8 +195,8 @@ export function validateFrames(plan: FramePlan, frames: ShotFrame[], durationSec
           frame: f,
           reason:
             durationSec != null && t >= durationSec
-              ? `This moment (${t}s) falls after the shot ends at ${durationSec}s — move it earlier or lengthen the shot.`
-              : 'A moment needs a time inside the shot — after 0s and before the end.',
+              ? `This mid-frame (${t}s) falls after the shot ends at ${durationSec}s — move it earlier or lengthen the shot.`
+              : 'A mid-frame needs a time inside the shot — after 0s and before the end.',
         });
         continue;
       }
@@ -211,7 +211,7 @@ export function validateFrames(plan: FramePlan, frames: ShotFrame[], durationSec
       if (!plan.midShotKeyframes.native && hasOpening) {
         rejected.push({
           frame: f,
-          reason: `${plan.modelLabel} can't combine an opening frame with timed moments. Remove one, or use FLUX.3 Video, which takes both.`,
+          reason: `${plan.modelLabel} can't combine an opening frame with mid-frames. Remove one, or use FLUX.3 Video, which takes both.`,
         });
         continue;
       }

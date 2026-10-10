@@ -3,12 +3,13 @@
 /* ─────────────────────────────────────────────────────────────────────────────
  * FrameTimeline — the shot as a SEQUENCE OF CARDS, left to right in time.
  *
- *   [Opening · 0:00] → [moment · 0:02] → [moment · 0:04] → [+] → [Closing · 0:06]
+ *   [Opening · 0:00] → [mid-frame · 0:02] → [mid-frame · 0:04] → [+] → [Closing · 0:06]
  *
  * Brian's design, fused with what the engine can do. Each card is a POSITION in the shot and carries
- * three things: an image (optional on a moment), a time, and its own instruction — "the flame bursts
- * on the upshift". The ruler underneath is the same shot as a time map: click a second to add a card
- * there. A shot is not one picture plus one sentence; it is beats, and this is where they are written.
+ * three things: an image (optional on a mid-frame), a time, and its own instruction — "the flame
+ * bursts on the upshift". A shot is not one picture plus one sentence; it is beats, and this is where
+ * they are written. (An earlier build also drew a ruler under the strip; it duplicated the cards'
+ * time box and crowded the panel, so it went.)
  *
  * WHAT IS EXACT AND WHAT IS A REQUEST. A pinned still on FLUX.3 is a real parameter — the shot passes
  * through it at that frame. On other models the still rides as a reference with the time asked for in
@@ -23,7 +24,7 @@
  * end.
  * ───────────────────────────────────────────────────────────────────────────── */
 
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { Icon } from '../ui';
 import { validateFrames, type FramePlan, type ShotFrame, type FrameSlot } from '../../lib/engine/shot-frames';
 
@@ -36,15 +37,12 @@ const CSS = `
   border: 1px solid var(--pxs-border-subtle, var(--a2ui-border)); color: var(--a2ui-text-tertiary); }
 .pxf-kind[data-native='true'] { color: var(--a2ui-accent); border-color: var(--a2ui-accent); }
 
-/* THE STRIP — cards in time order, arrows between. Scrolls sideways; the fade says there is more. */
-.pxf-strip { display: flex; align-items: flex-start; gap: 0; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: thin;
-  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%); }
-.pxf-strip[data-end='true'] { mask-image: none; -webkit-mask-image: none; }
-.pxf-arrow { flex: 0 0 auto; width: 22px; display: flex; align-items: center; justify-content: center;
+/* THE STRIP — cards in time order, arrows between. Three cards share the width; more scroll sideways. */
+.pxf-strip { display: flex; align-items: flex-start; gap: 0; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: thin; }
+.pxf-arrow { flex: 0 0 auto; width: 18px; display: flex; align-items: center; justify-content: center;
   color: var(--a2ui-text-tertiary); align-self: center; margin-top: -26px; }
 
-.pxf-card { flex: 0 0 148px; display: flex; flex-direction: column; gap: 5px; }
+.pxf-card { flex: 1 1 0; min-width: 128px; max-width: 180px; display: flex; flex-direction: column; gap: 5px; }
 .pxf-card[data-off='true'] { opacity: 0.55; }
 .pxf-card[data-bad='true'] .pxf-drop { border-color: var(--a2ui-warning, #d29922); }
 .pxf-clabel { display: flex; align-items: baseline; gap: 6px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em;
@@ -70,26 +68,12 @@ const CSS = `
 .pxf-why { font-size: 10px; color: var(--a2ui-text-tertiary); line-height: 1.4; }
 
 /* The add card — a position with nothing on it yet. */
-.pxf-add { flex: 0 0 148px; display: flex; flex-direction: column; gap: 5px; }
+.pxf-add { flex: 1 1 0; min-width: 128px; max-width: 180px; display: flex; flex-direction: column; gap: 5px; }
 .pxf-addbox { aspect-ratio: 16/9; border-radius: 8px; border: 1px dashed var(--pxs-border-subtle, var(--a2ui-border));
   background: none; color: var(--a2ui-text-tertiary); cursor: pointer; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 3px; font: inherit; font-size: 11px; }
 .pxf-addbox:hover:not(:disabled) { border-color: var(--a2ui-accent); color: var(--a2ui-text-primary); }
 .pxf-addbox:disabled { cursor: not-allowed; opacity: 0.5; }
-
-/* THE RULER — the same shot as a time map. Click a second to add a card there. */
-.pxf-ruler { position: relative; height: 40px; border-radius: 8px; cursor: crosshair;
-  background: var(--a2ui-bg-secondary); border: 1px solid var(--pxs-border-subtle, var(--a2ui-border)); }
-.pxf-ruler[data-off='true'] { cursor: not-allowed; opacity: 0.55; }
-.pxf-tick { position: absolute; bottom: 0; width: 1px; height: 6px; background: var(--a2ui-border-default); }
-.pxf-ticklbl { position: absolute; bottom: 7px; transform: translateX(-50%); font-size: 9px;
-  color: var(--a2ui-text-tertiary); font-variant-numeric: tabular-nums; pointer-events: none; }
-.pxf-hover { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--a2ui-accent); opacity: 0.6; pointer-events: none; }
-.pxf-pin { position: absolute; top: 4px; width: 28px; height: 17px; transform: translateX(-50%); border-radius: 3px;
-  overflow: hidden; border: 1px solid var(--a2ui-accent); background: var(--a2ui-bg-tertiary); pointer-events: none; }
-.pxf-pin[data-end='true'] { border-color: var(--a2ui-text-tertiary); opacity: 0.7; }
-.pxf-pin[data-words='true'] { border-style: dashed; }
-.pxf-pin img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
 /* References are not a moment in the shot — they sit apart from the strip on purpose. */
 .pxf-refs { display: flex; flex-direction: column; gap: 6px; }
@@ -126,15 +110,13 @@ export function FrameTimeline({ plan, frames, durationSec, onChange }: FrameTime
   const fileRef = useRef<HTMLInputElement | null>(null);
   /** Which card (by id) or which slot the next chosen file belongs to. */
   const pending = useRef<{ slot: FrameSlot; id?: string }>({ slot: 'reference' });
-  const [hoverAt, setHoverAt] = useState<number | null>(null);
-  const [stripEnd, setStripEnd] = useState(true);
 
   const native = plan.midShotKeyframes.native;
   const offer = (slot: FrameSlot) => plan.offers.find((o) => o.slot === slot)!;
   const keyOffer = offer('key');
   const refOffer = offer('reference');
 
-  // Every frame gets a stable id the first time we see it — a moment can exist with no image yet,
+  // Every frame gets a stable id the first time we see it — a mid-frame can exist with no image yet,
   // so the url cannot be the key.
   const withIds = frames.map((f) => (f.id ? f : { ...f, id: newId() }));
   const at = (slot: FrameSlot) => withIds.filter((f) => f.slot === slot);
@@ -183,8 +165,8 @@ export function FrameTimeline({ plan, frames, durationSec, onChange }: FrameTime
       });
   };
 
-  /** A new moment, with nothing on it yet. Images and words are added on the card. */
-  const addMoment = (sec: number) => {
+  /** A new mid-frame, with nothing on it yet. Images and words are added on the card. */
+  const addMidFrame = (sec: number) => {
     if (keyOffer.capacity === 0) return;
     update([...withIds, { id: newId(), slot: 'key', url: '', atSec: clampInside(sec), note: '' }]);
   };
@@ -198,12 +180,6 @@ export function FrameTimeline({ plan, frames, durationSec, onChange }: FrameTime
     }
     return best.at;
   };
-  const secAt = (el: HTMLDivElement, clientX: number) => {
-    const r = el.getBoundingClientRect();
-    return snap(Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * durationSec);
-  };
-  const ticks = Array.from({ length: Math.floor(durationSec) + 1 }, (_, i) => i);
-  const tickEvery = durationSec > 12 ? 2 : 1;
   const imagesFull = withImage >= keyOffer.capacity;
 
   const card = (
@@ -271,10 +247,10 @@ export function FrameTimeline({ plan, frames, durationSec, onChange }: FrameTime
               step={0.25}
               value={f.atSec ?? 0}
               onChange={(e) => patch(id, { atSec: clampInside(Number(e.target.value)) })}
-              aria-label="Moment time in seconds"
+              aria-label="Mid-frame time in seconds"
             />
             s
-            <button type="button" className="pxf-x" style={{ position: 'static', marginLeft: 'auto' }} aria-label="Remove moment" onClick={() => remove(id)}>
+            <button type="button" className="pxf-x" style={{ position: 'static', marginLeft: 'auto' }} aria-label="Remove mid-frame" onClick={() => remove(id)}>
               <Icon name="x" size={11} />
             </button>
           </div>
@@ -283,7 +259,7 @@ export function FrameTimeline({ plan, frames, durationSec, onChange }: FrameTime
           <textarea
             className="pxf-note"
             placeholder={
-              slot === 'start' ? 'What is happening as it opens…' : slot === 'end' ? 'What it lands on…' : 'What happens at this moment…'
+              slot === 'start' ? 'What is happening as it opens…' : slot === 'end' ? 'What it lands on…' : 'What happens at this second…'
             }
             value={f?.note ?? ''}
             onChange={(e) => {
@@ -328,22 +304,12 @@ export function FrameTimeline({ plan, frames, durationSec, onChange }: FrameTime
       </div>
 
       {/* THE STRIP. */}
-      <div
-        className="pxf-strip"
-        data-end={stripEnd}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          setStripEnd(el.scrollLeft + el.clientWidth >= el.scrollWidth - 2);
-        }}
-        ref={(el) => {
-          if (el) setStripEnd(el.scrollLeft + el.clientWidth >= el.scrollWidth - 2);
-        }}
-      >
+      <div className="pxf-strip">
         {card(opening, 'start', 'Opening')}
         {moments.map((m) => (
           <span key={m.id} style={{ display: 'contents' }}>
             {arrow(`a-${m.id}`)}
-            {card(m, 'key', `Moment · ${clock(m.atSec ?? 0)}`)}
+            {card(m, 'key', `Mid-frame · ${clock(m.atSec ?? 0)}`)}
           </span>
         ))}
         {arrow('a-add')}
@@ -353,57 +319,15 @@ export function FrameTimeline({ plan, frames, durationSec, onChange }: FrameTime
             type="button"
             className="pxf-addbox"
             disabled={keyOffer.capacity === 0}
-            title={keyOffer.capacity === 0 ? keyOffer.unavailable : 'Add a moment — an instruction, with an image if you want one'}
-            onClick={() => addMoment(nextGap())}
+            title={keyOffer.capacity === 0 ? keyOffer.unavailable : 'Add a mid-frame — an instruction at a second, with an image if you want one'}
+            onClick={() => addMidFrame(nextGap())}
           >
             <Icon name="plus" size={14} />
-            <span>Moment</span>
+            <span>Mid-frame</span>
           </button>
         </div>
         {arrow('a-end')}
         {card(closing, 'end', 'Closing')}
-      </div>
-
-      {/* THE RULER — the same shot as a time map. */}
-      <div
-        className="pxf-ruler"
-        data-off={keyOffer.capacity === 0}
-        title={keyOffer.capacity === 0 ? keyOffer.unavailable : 'Click a second to add a moment there'}
-        onMouseMove={(e) => setHoverAt(secAt(e.currentTarget, e.clientX))}
-        onMouseLeave={() => setHoverAt(null)}
-        onClick={(e) => addMoment(secAt(e.currentTarget, e.clientX))}
-      >
-        {ticks.map((t) => (
-          <span key={t}>
-            <span className="pxf-tick" style={{ left: `${(t / durationSec) * 100}%` }} />
-            {t % tickEvery === 0 ? (
-              <span className="pxf-ticklbl" style={{ left: `${(t / durationSec) * 100}%` }}>{t}s</span>
-            ) : null}
-          </span>
-        ))}
-        {opening?.url ? (
-          <span className="pxf-pin" data-end="true" style={{ left: 0, transform: 'none' }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={opening.url} alt="opening" />
-          </span>
-        ) : null}
-        {closing?.url ? (
-          <span className="pxf-pin" data-end="true" style={{ left: '100%', transform: 'translateX(-100%)' }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={closing.url} alt="closing" />
-          </span>
-        ) : null}
-        {moments.map((m) => (
-          <span key={m.id} className="pxf-pin" data-words={!m.url} style={{ left: `${((m.atSec ?? 0) / durationSec) * 100}%` }}>
-            {m.url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={m.url} alt={`moment at ${m.atSec}s`} />
-            ) : null}
-          </span>
-        ))}
-        {hoverAt != null && keyOffer.capacity > 0 ? (
-          <span className="pxf-hover" style={{ left: `${(hoverAt / durationSec) * 100}%` }} />
-        ) : null}
       </div>
 
       <div className="pxf-refs">
@@ -430,7 +354,7 @@ export function FrameTimeline({ plan, frames, durationSec, onChange }: FrameTime
             <Icon name="plus" size={14} />
           </button>
         </div>
-        <div className="pxf-why">Character, style or objects held across the WHOLE shot — not a moment in it.</div>
+        <div className="pxf-why">Character, style or objects held across the WHOLE shot — not one second of it.</div>
       </div>
 
       {/* The honest status of what you have just set up. */}
