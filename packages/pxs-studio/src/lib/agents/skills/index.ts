@@ -72,6 +72,19 @@ export function imageAgentSkills(): string {
   return compose(['image-agent/reference-workflows', 'image-agent/prompt-formulas']);
 }
 
+/**
+ * The Video agent's craft for this brief. Nothing loads by default — the agent's thin prompt plus
+ * the model's own doctrine carry the general case. Shards are learned from paid renders and load
+ * only when the brief signals the subject they were learned on.
+ */
+export function videoAgentSkills(ctx: { text: string }): string {
+  const rels: string[] = [];
+  if (hasSignal(ctx.text, ['car', 'vehicle', 'lamborghini', 'drive', 'driving', 'highway', 'freeway', 'engine', 'exhaust', 'downshift', 'wheels', 'motorcycle', 'truck', 'race'])) {
+    rels.push('video-agent/vehicle-motion');
+  }
+  return compose(rels);
+}
+
 /** The Model agent's capability-lookup craft. */
 export function modelAgentSkills(): string {
   return compose(['model-agent/capability-lookup']);

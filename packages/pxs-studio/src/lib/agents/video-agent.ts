@@ -32,6 +32,7 @@ import {
 } from './video-model-agent';
 import { coordinateVideo, type VideoCoordEvent } from '../engine/video-coordinator';
 import { normalizeVideoTask, videoVocabularyPrompt, type VideoTask } from '../engine/video-vocabulary';
+import { videoAgentSkills } from './skills';
 
 const MODEL = AGENT_MODELS.imageAgent;
 
@@ -148,10 +149,18 @@ function videoFormulaBrief(f: VideoCapabilityFacts): string {
   if (f.doctrine?.antiPatterns?.length) lines.push(`WHAT IT PUNISHES:\n${f.doctrine.antiPatterns.slice(0, 4).map((x) => `- ${x}`).join('\n')}`);
   // The STRUCTURAL limits, stated separately from craft advice: these are not things to prompt
   // around, they are things the model cannot do, and the agent must be able to say so out loud.
+  // Time inside one render is a REAL distinction between models now, so it is stated per model
+  // rather than as a blanket "no timeline" — that sentence was written before FLUX.3 and was wrong
+  // for it. Words at a time are suggestions everywhere; a pinned still is exact only where native.
+  lines.push(
+    `TIME INSIDE ONE RENDER:\n` +
+      `- A timecoded script ("0:04 — the pop") is folded into the prompt on every model. Models follow it as a SUGGESTION — expect an event asked for at 0:04 to land a second or three late. For a hard cut, chain clips.\n` +
+      (f.keyframes
+        ? `- Stills CAN be pinned to a chosen second (up to ${f.keyframes.max}) — the shot passes through them exactly. This is the control to use when a frame matters.`
+        : `- No exact frame at an arbitrary time.${f.maxReferenceImages > 0 ? ' A still pinned mid-shot rides as a reference with its time asked for in words.' : ''}`),
+  );
   lines.push(
     `WHAT THIS MODEL CANNOT DO:\n` +
-      `- No timeline. A clip is generated as a whole; it cannot stage "first X, then Y" inside one render. Chain clips instead.\n` +
-      `- No frame at an arbitrary time.${f.maxReferenceImages > 0 ? ' References guide the WHOLE shot, not a moment in it.' : ''}\n` +
       `- Nothing longer than ${f.maxDurationSec}s in one clip.` +
       (f.nativeAudio ? '' : '\n- No sound at all — this model renders picture only.'),
   );
@@ -287,7 +296,9 @@ export async function* runVideoAgent(frame: VideoAgentFrame, turn: VideoAgentTur
       model: MODEL,
       max_tokens: 8000,
       thinking: { type: 'adaptive' },
-      system: VIDEO_AGENT_SYSTEM.replace('__VIDEO_TASKS__', videoVocabularyPrompt()),
+      // Craft learned from renders rides in by relevance — a vehicle brief gets the vehicle shard,
+      // a portrait never pays for it.
+      system: VIDEO_AGENT_SYSTEM.replace('__VIDEO_TASKS__', videoVocabularyPrompt()) + videoAgentSkills({ text: JSON.stringify(frame) }),
       messages: [
         {
           role: 'user',

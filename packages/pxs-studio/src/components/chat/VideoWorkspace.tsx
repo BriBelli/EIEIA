@@ -51,7 +51,9 @@ const CSS = `
 /* ── SCENE BUILDER (center) ── */
 .pxv-builder { position: relative; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0;
   border-left: 1px solid var(--a2ui-border-subtle); background: var(--a2ui-bg-app); }
-.pxv-builder-scroll { flex: 1; overflow-y: auto; padding: var(--a2ui-space-5); display: flex; flex-direction: column; gap: var(--a2ui-space-4); }
+.pxv-builder-scroll { flex: 1; overflow-y: auto; padding: var(--a2ui-space-5); display: flex; flex-direction: column; gap: var(--a2ui-space-4);
+  /* Room under the last card for the floating Render button — it must never sit on a card's text. */
+  padding-bottom: 88px; }
 .pxv-card { border: 1px solid var(--pxc-border-subtle); border-radius: var(--a2ui-radius-lg);
   background: var(--pxc-bg-glass-frost); padding: var(--a2ui-space-4); }
 .pxv-card-label { font-size: var(--a2ui-text-xs); font-weight: var(--a2ui-font-semibold); text-transform: uppercase;
@@ -95,6 +97,10 @@ const CSS = `
    reads as nothing happening. */
 .pxv-why { font-size: var(--a2ui-text-xs); color: var(--a2ui-text-tertiary); line-height: 1.45; margin-top: 6px; }
 .pxv-chip:disabled { opacity: 0.45; cursor: not-allowed; }
+.pxv-chip-sm { height: 26px; padding: 0 10px; font-size: 11px; gap: 4px; }
+.pxv-also { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.pxv-also-label { font-size: 11px; color: var(--a2ui-text-tertiary); margin-right: 2px; }
+.pxv-also-note { flex-basis: 100%; font-size: 11px; color: var(--a2ui-text-tertiary); line-height: 1.4; }
 .pxv-shot-live { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
   border: 1px dashed var(--a2ui-accent); background: var(--a2ui-bg-secondary); }
 .pxv-live-stage { font-size: var(--a2ui-text-sm); color: var(--a2ui-text-primary); font-weight: var(--a2ui-font-semibold); }
@@ -138,6 +144,12 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
   const threadId = useChatTurnsStore((st) => st.threadId);
   const setVideoModelId = useChatTurnsStore((st) => st.setVideoModelId);
   const modelId = storedModelId ?? runnable[0]?.id ?? '';
+  /**
+   * Models that render the SAME shot alongside the primary. The primary drives the builder — its
+   * frame slots, its duration cap — and these each get the shot as their dialect allows. Comparing
+   * models is a one-click decision here, not a script: three renders and the choice is made.
+   */
+  const [alsoIds, setAlsoIds] = useState<string[]>([]);
   const setModelId = setVideoModelId;
   useEffect(() => {
     // Seed the shared target on first mount, so the agent plans for the model the chips are showing
@@ -200,7 +212,9 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
   const framePlan = useMemo(() => (model ? planFrames(model) : null), [model]);
   const [frames, setFrames] = useState<ShotFrame[]>([]);
   /** The chosen model's real ceiling — the slider cannot ask for a clip it will not make. */
-  const maxDuration = model?.video?.maxDurationSec ?? 15;
+  const alsoModels = useMemo(() => runnable.filter((m) => alsoIds.includes(m.id) && m.id !== model?.id), [runnable, alsoIds, model?.id]);
+  // The shortest cap among everyone rendering — a 20s shot sent to a 15s model is a silent clamp.
+  const maxDuration = Math.min(model?.video?.maxDurationSec ?? 15, ...alsoModels.map((m) => m.video?.maxDurationSec ?? 15));
 
   /**
    * Generate synced audio with the picture. Defaults ON for models that make sound, because that is
@@ -243,8 +257,8 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
           thread_id: threadId ?? undefined,
           shot: {
             durationSec: duration,
-            models: [model.id],
-            fanModels: 1,
+            models: [model.id, ...alsoModels.map((m) => m.id)],
+            fanModels: 1 + alsoModels.length,
             perModel: 1,
             audio: audio && !!model.video?.nativeAudio,
             ...framesToRequest(frames),
@@ -396,6 +410,33 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
                     {m.label.split('(')[0].trim()}
                   </button>
                 ))}
+              </div>
+              {/* COMPARE. The same shot on more models, in the same render. Each extra model is
+                  another paid clip, so the row says how many are going out. */}
+              <div className="pxv-also">
+                <span className="pxv-also-label">Also render on</span>
+                {runnable
+                  .filter((m) => m.id !== model?.id)
+                  .map((m) => {
+                    const on = alsoIds.includes(m.id);
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className="pxv-chip pxv-chip-sm"
+                        data-on={on ? 'true' : 'false'}
+                        onClick={() => setAlsoIds((ids) => (on ? ids.filter((x) => x !== m.id) : [...ids, m.id]))}
+                        title={on ? `Remove ${m.label} from this render` : `Render the same shot on ${m.label} too`}
+                      >
+                        <Icon name={on ? 'check' : 'plus'} size={11} /> {m.label.split('(')[0].trim()}
+                      </button>
+                    );
+                  })}
+                {alsoModels.length > 0 ? (
+                  <span className="pxv-also-note">
+                    {1 + alsoModels.length} clips per render · frames and length follow {model?.label.split('(')[0].trim()}
+                  </span>
+                ) : null}
               </div>
             </div>
           )}

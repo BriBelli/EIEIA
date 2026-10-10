@@ -100,6 +100,8 @@ export interface VideoCapabilityFacts {
   /** Reference images accepted (0 = none). */
   maxReferenceImages: number;
   cameraControls: string[];
+  /** Stills pinned to a frame index, when the model takes them natively — an exact control, not a request. */
+  keyframes?: { max: number; fps: number };
   /** The model's REAL formula: its doctrine's, else the registry's, else the generic default. */
   formula: PromptFormula;
   /** Where the formula came from — surfaced so guidance is never mistaken for house style. */
@@ -166,6 +168,7 @@ export function videoFactsForModel(model: MediaModel, doctrine?: ModelDoctrine |
     nativeAudio: v?.nativeAudio ?? false,
     maxReferenceImages: v?.maxReferenceImages ?? 0,
     cameraControls: v?.cameraControls ?? [],
+    keyframes: v?.keyframes,
     formula: withAudioSlot(doctrineFormula ?? registryFormula ?? DEFAULT_VIDEO_FORMULA, v?.nativeAudio ?? false),
     formulaSource,
     features: featuresFrom(doctrine),

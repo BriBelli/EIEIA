@@ -160,8 +160,14 @@ export async function POST(req: Request) {
           // The user's own pinned frames/references — once, before the first clip.
           if (!refsPersisted) {
             refsPersisted = true;
-            const refUrls = [body.shot?.startFrame, body.shot?.endFrame, ...(body.shot?.references ?? [])]
-              .filter((u): u is string => typeof u === 'string' && u.trim().length > 0);
+            // Mid-shot stills are inputs too — a flame plate pinned at 0:04 produced this clip as
+            // surely as the opening frame did, and a lineage that forgets it cannot re-render the shot.
+            const refUrls = [
+              body.shot?.startFrame,
+              body.shot?.endFrame,
+              ...(body.shot?.keyframes ?? []).map((k) => k?.url),
+              ...(body.shot?.references ?? []),
+            ].filter((u): u is string => typeof u === 'string' && u.trim().length > 0);
             for (let i = 0; i < refUrls.length; i++) {
               const refId = newId('asset');
               const refStored = await ingestMedia(refUrls[i]!);

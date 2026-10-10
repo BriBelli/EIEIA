@@ -26,6 +26,7 @@ to be brain *and* encyclopedia. Instead:
 | **Operator** | workflow diagnosis, sizing, A2UI **proposals**, transfer | [[workflow-diagnosis]] · [[sizing-heuristics]] · [[cinematic-video-paths]] |
 | **Image agent** | prompt craft, references, plan-then-generate | [[reference-workflows]] · [[prompt-formulas]] |
 | **Model agent** | capability truth from the registry | [[capability-lookup]] |
+| **Video agent** | shot craft learned from renders, by subject | [[vehicle-motion]] |
 
 ## Hard boundaries (repeated in the shards, load-bearing)
 
