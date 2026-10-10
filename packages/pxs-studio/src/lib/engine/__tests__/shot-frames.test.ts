@@ -210,3 +210,71 @@ test('FLUX.3 takes an opening frame AND moments — the combination the flame sh
   );
   assert.equal(v.ok, true, v.rejected.map((r) => r.reason).join('; '));
 });
+
+// ── THE PER-CARD SCRIPT ──────────────────────────────────────────────────────────────────────────
+// Brian's card design: each position in the shot carries its own instruction. No model takes text
+// per frame, so the instructions travel as a timecoded script in the prompt — on every model.
+
+test('card instructions become a timecoded script, in order, after the brief', async () => {
+  const { planFalRequest } = await import('../adapters/fal-video');
+  const { input } = planFalRequest(
+    {
+      modelId: 'seedance-2.5',
+      prompt: 'the Lamborghini on the highway',
+      durationSec: 6,
+      timeline: [
+        { atSec: 4, note: 'he lifts off, exhaust crackles' },
+        { atSec: 0, note: 'cruising steady at 70' },
+        { atSec: 2, note: 'flame bursts on the upshift' },
+      ],
+    } as never,
+    'bytedance/seedance-2.5',
+    'seedance',
+  );
+  const prompt = String(input.prompt);
+  assert.ok(prompt.startsWith('the Lamborghini on the highway'), 'the brief still leads');
+  const i0 = prompt.indexOf('0:00 — cruising');
+  const i2 = prompt.indexOf('0:02 — flame');
+  const i4 = prompt.indexOf('0:04 — he lifts');
+  assert.ok(i0 > 0 && i0 < i2 && i2 < i4, 'time order, whatever order the cards were written in');
+});
+
+test('the script reaches FLUX.3 too, alongside its exact keyframes', async () => {
+  const { planFalRequest } = await import('../adapters/fal-video');
+  const { input } = planFalRequest(
+    {
+      modelId: 'flux-3-video',
+      prompt: 'the car at speed',
+      durationSec: 5,
+      keyframes: [{ url: 'https://x.test/flame.png', atSec: 2 }],
+      timeline: [{ atSec: 2, note: 'flame bursts on the upshift' }],
+    } as never,
+    'blackforestlabs/flux-3',
+    'flux3',
+  );
+  assert.ok(Array.isArray(input.keyframes), 'the still is still a parameter');
+  assert.match(String(input.prompt), /0:02 — flame bursts/, 'and the words ride along');
+});
+
+test('an instruction-only moment fits on EVERY model — no image, no slot, no conflict', async () => {
+  const { planFrames, validateFrames, framesToRequest } = await import('../shot-frames');
+  const frames = [
+    { slot: 'start' as const, url: 'open', atSec: 0 },
+    { slot: 'key' as const, url: '', atSec: 4, note: 'he lifts off' },
+  ];
+  // Seedance refuses opening-frame + IMAGE moments; a words-only moment is just script.
+  const v = validateFrames(planFrames(seedance), frames, 6);
+  assert.equal(v.ok, true, v.rejected.map((r) => r.reason).join('; '));
+  const req = framesToRequest(frames);
+  assert.equal(req.keyframes, undefined, 'nothing to pin');
+  assert.deepEqual(req.timeline, [{ atSec: 4, note: 'he lifts off' }]);
+});
+
+test('a note on the opening or closing frame is part of the script too', async () => {
+  const { framesToRequest } = await import('../shot-frames');
+  const req = framesToRequest([
+    { slot: 'start', url: 'open', atSec: 0, note: 'cruising steady' },
+    { slot: 'end', url: 'close', atSec: 6, note: 'settles, taillights' },
+  ]);
+  assert.deepEqual(req.timeline?.map((t) => t.atSec), [0, 6]);
+});

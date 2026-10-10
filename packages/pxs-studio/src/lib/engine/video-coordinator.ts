@@ -152,6 +152,7 @@ export async function* coordinateVideo(
           startFrame: req.startFrame,
           endFrame: req.endFrame,
           keyframes: req.keyframes,
+          timeline: req.timeline,
           references: req.references,
           videoRefs: req.videoRefs,
           audioRefs: req.audioRefs,

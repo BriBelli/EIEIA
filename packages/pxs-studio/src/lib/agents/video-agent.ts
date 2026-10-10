@@ -218,6 +218,7 @@ export interface VideoAgentTurn {
     endFrame?: string;
     /** Stills pinned to a moment INSIDE the shot, in seconds. */
     keyframes?: { url: string; atSec: number }[];
+    timeline?: { atSec: number; note: string }[];
     references?: string[];
     videoRefs?: string[];
     audioRefs?: string[];
@@ -246,6 +247,7 @@ export async function* runVideoAgent(frame: VideoAgentFrame, turn: VideoAgentTur
     startFrame: turn.shot?.startFrame,
     endFrame: turn.shot?.endFrame,
     keyframes: turn.shot?.keyframes,
+    timeline: turn.shot?.timeline,
     references: turn.shot?.references,
     videoRefs: turn.shot?.videoRefs,
     audioRefs: turn.shot?.audioRefs,

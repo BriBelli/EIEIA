@@ -98,10 +98,13 @@ function statusFrom(code: number): VideoErrorReason {
  * task. Pure and exported so this routing can be proven WITHOUT a paid render.
  */
 export function planFalRequest(
-  req: VideoRequest,
+  rawReq: VideoRequest,
   family: string,
   dialect: Dialect = 'seedance',
 ): { path: string; input: Record<string, unknown> } {
+  // The per-card script is folded into the prompt ONCE, here, for every dialect — so a planner
+  // added later cannot forget it, and a card's instruction can never be silently dropped.
+  const req = withScript(rawReq);
   if (dialect === 'kling') return planKling(req, family);
   if (dialect === 'happyhorse') return planHappyHorse(req, family);
   if (dialect === 'flux3') return planFlux3(req, family);
@@ -246,6 +249,27 @@ function planSeedance(req: VideoRequest, family: string): { path: string; input:
  * media without naming it is the silent-failure case: the request succeeds, the reference is ignored,
  * and nothing reports why. Returns '' when there is nothing attached.
  */
+/**
+ * Fold the per-card instructions into the prompt as a TIMECODED SCRIPT.
+ *
+ * No model here takes text per frame — FLUX.3's keyframes are image + index only — so "0:02: the
+ * flame bursts on the upshift" has to travel in words. Every model reads a script; none promises to
+ * keep time to it. That is the honest status: a pinned still on FLUX.3 is exact, a scripted line is
+ * a request. The script goes AFTER the brief so the brief still leads, and reads as a shot list
+ * rather than a second description competing with the first.
+ */
+export function withScript(req: VideoRequest): VideoRequest {
+  const lines = (req.timeline ?? [])
+    .filter((t) => (t.note ?? '').trim())
+    .sort((a, b) => a.atSec - b.atSec)
+    .map((t) => `${fmtClock(t.atSec)} — ${t.note.trim()}`);
+  if (lines.length === 0) return req;
+  return {
+    ...req,
+    prompt: `${req.prompt}\n\nTimeline, in order — reach each beat at the time given and keep moving:\n${lines.join('\n')}`,
+  };
+}
+
 /** Seconds as a timestamp a model reads as time ("0:02"), not as a bare number it may treat as count. */
 export function fmtClock(sec: number): string {
   const s = Math.max(0, Math.round(sec));

@@ -47,6 +47,7 @@ export async function POST(req: Request) {
       endFrame?: string;
       /** Stills pinned to a moment inside the shot, in seconds. */
       keyframes?: { url: string; atSec: number }[];
+      timeline?: { atSec: number; note: string }[];
       references?: string[];
     };
     /**

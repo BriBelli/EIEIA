@@ -46,6 +46,11 @@ export interface VideoRequest {
    * adapter converts using the rate the registry records.
    */
   keyframes?: { url: string; atSec: number }[];
+  /**
+   * What happens WHEN, in words — the per-card instructions as a timecoded script. Every adapter
+   * folds this into the prompt; no model here takes per-frame text as a parameter.
+   */
+  timeline?: { atSec: number; note: string }[];
   /** Reference images guiding the whole clip (character/style/objects), NOT frames. */
   references?: string[];
   /**

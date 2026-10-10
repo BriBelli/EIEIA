@@ -27,8 +27,19 @@ import type { MediaModel } from './media-registry';
 export type FrameSlot = 'start' | 'end' | 'key' | 'reference';
 
 export interface ShotFrame {
+  /** Stable identity. A moment can exist with no image yet, so the url cannot be the key. */
+  id?: string;
   slot: FrameSlot;
+  /** The still. EMPTY for a moment that is an instruction only ("0:04 — he lifts off"). */
   url: string;
+  /**
+   * What happens AT this point, in words — the card's own instruction.
+   *
+   * No model here takes text per frame (FLUX.3's keyframes are image + index only), so notes travel
+   * as a TIMECODED SCRIPT in the prompt: "0:00 — cruising steady / 0:02 — flame bursts on the
+   * upshift". That works on every model; it is a request, where a pinned still on FLUX.3 is exact.
+   */
+  note?: string;
   /** Seconds into the shot: 0 for `start`, the duration for `end`, the chosen moment for `key`. Absent for references. */
   atSec?: number;
 }
@@ -172,11 +183,12 @@ export function validateFrames(plan: FramePlan, frames: ShotFrame[], durationSec
   const accepted: ShotFrame[] = [];
   const rejected: FrameValidation['rejected'] = [];
   const used: Record<FrameSlot, number> = { start: 0, end: 0, key: 0, reference: 0 };
-  const hasOpening = frames.some((f) => f.slot === 'start');
+  const hasOpening = frames.some((f) => f.slot === 'start' && !!f.url);
 
   for (const f of frames) {
     if (f.slot === 'key') {
       const t = f.atSec ?? -1;
+      const imageless = !f.url;
       // A moment at 0 is the opening frame and one at the end is the closing frame — they have slots.
       if (!(t > 0) || (durationSec != null && t >= durationSec)) {
         rejected.push({
@@ -190,6 +202,12 @@ export function validateFrames(plan: FramePlan, frames: ShotFrame[], durationSec
       }
       // The asked-for route sends moments as REFERENCES, and the image-to-video endpoint an opening
       // frame needs takes none. Dropping them silently would charge for a shot that ignored them.
+      // An instruction-only moment is pure text in the script — it fits on every model, costs no
+      // slot, and conflicts with nothing.
+      if (imageless) {
+        accepted.push(f);
+        continue;
+      }
       if (!plan.midShotKeyframes.native && hasOpening) {
         rejected.push({
           frame: f,
@@ -221,19 +239,27 @@ export function framesToRequest(frames: ShotFrame[]): {
   startFrame?: string;
   endFrame?: string;
   keyframes?: { url: string; atSec: number }[];
+  timeline?: { atSec: number; note: string }[];
   references?: string[];
 } {
-  const start = frames.find((f) => f.slot === 'start')?.url;
-  const end = frames.find((f) => f.slot === 'end')?.url;
+  const start = frames.find((f) => f.slot === 'start')?.url || undefined;
+  const end = frames.find((f) => f.slot === 'end')?.url || undefined;
   const references = frames.filter((f) => f.slot === 'reference').map((f) => f.url);
   const keyframes = frames
-    .filter((f) => f.slot === 'key' && typeof f.atSec === 'number')
+    .filter((f) => f.slot === 'key' && !!f.url && typeof f.atSec === 'number')
     .map((f) => ({ url: f.url, atSec: f.atSec as number }))
+    .sort((a, b) => a.atSec - b.atSec);
+  // The per-card instructions, as a script in time order. Any positioned card can carry one —
+  // opening, closing, or a moment with or without an image.
+  const timeline = frames
+    .filter((f) => f.slot !== 'reference' && typeof f.atSec === 'number' && (f.note ?? '').trim())
+    .map((f) => ({ atSec: f.atSec as number, note: (f.note as string).trim() }))
     .sort((a, b) => a.atSec - b.atSec);
   return {
     ...(start ? { startFrame: start } : {}),
     ...(end ? { endFrame: end } : {}),
     ...(keyframes.length > 0 ? { keyframes } : {}),
+    ...(timeline.length > 0 ? { timeline } : {}),
     ...(references.length > 0 ? { references } : {}),
   };
 }

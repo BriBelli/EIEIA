@@ -198,6 +198,8 @@ export interface VideoRoutingRequest {
   endFrame?: string;
   /** Stills pinned to a moment inside the shot (seconds). See VideoRequest.keyframes. */
   keyframes?: { url: string; atSec: number }[];
+  /** The timecoded per-card script. */
+  timeline?: { atSec: number; note: string }[];
   /** Images guiding the whole clip (character/style/objects), not a moment in it. */
   references?: string[];
   /** Reference clips and audio, for models that take them. */

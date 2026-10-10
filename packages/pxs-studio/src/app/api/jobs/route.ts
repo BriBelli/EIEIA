@@ -59,6 +59,7 @@ export async function POST(req: Request) {
     audio?: boolean;
     startFrame?: string;
     keyframes?: { url: string; atSec: number }[];
+    timeline?: { atSec: number; note: string }[];
     references?: string[];
     durationSec?: number;
   };
