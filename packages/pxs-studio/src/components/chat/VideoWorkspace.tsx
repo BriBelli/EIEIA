@@ -70,9 +70,20 @@ const CSS = `
 .pxv-dur { display: flex; align-items: center; gap: var(--a2ui-space-4); }
 .pxv-dur-val { font-family: var(--a2ui-font-mono); font-size: var(--a2ui-text-2xl); color: var(--a2ui-text-primary);
   min-width: 52px; font-variant-numeric: tabular-nums; }
-.pxv-dur-bar { flex: 1; height: 6px; border-radius: var(--a2ui-radius-full); background: var(--a2ui-bg-tertiary); overflow: hidden; }
+/* ONE bar: the gradient fill is the track, the range input rides on top of it and is the only thing
+   you drag. A second slider under a display bar is two controls for one number. */
+.pxv-dur-bar { position: relative; flex: 1; height: 18px; display: flex; align-items: center; }
+.pxv-dur-track { position: absolute; left: 0; right: 0; height: 6px; border-radius: var(--a2ui-radius-full); background: var(--a2ui-bg-tertiary); overflow: hidden; pointer-events: none; }
 .pxv-dur-fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--pxs-brand-primary), var(--pxs-brand-secondary)); }
-.pxv-dur-range { width: 100%; margin-top: var(--a2ui-space-3); accent-color: var(--pxs-brand-primary); }
+.pxv-dur-range { position: absolute; inset: 0; width: 100%; margin: 0; background: transparent; cursor: pointer; -webkit-appearance: none; appearance: none; }
+.pxv-dur-range:focus-visible { outline: none; }
+.pxv-dur-range::-webkit-slider-runnable-track { height: 18px; background: transparent; }
+.pxv-dur-range::-moz-range-track { height: 18px; background: transparent; }
+.pxv-dur-range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 16px; height: 16px; margin-top: 1px; border-radius: 50%;
+  background: var(--pxs-brand-secondary); border: 2px solid var(--a2ui-bg-primary); box-shadow: 0 0 0 1px var(--pxs-brand-secondary); }
+.pxv-dur-range::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%;
+  background: var(--pxs-brand-secondary); border: 2px solid var(--a2ui-bg-primary); box-shadow: 0 0 0 1px var(--pxs-brand-secondary); }
+.pxv-dur-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px color-mix(in srgb, var(--pxs-brand-secondary) 45%, transparent); }
 .pxv-render { position: absolute; right: var(--a2ui-space-5); bottom: var(--a2ui-space-5);
   display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; border: none;
   border-radius: var(--a2ui-radius-lg); background: linear-gradient(135deg, var(--pxs-brand-primary), var(--pxs-brand-secondary));
@@ -398,18 +409,20 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
             <div className="pxv-dur">
               <span className="pxv-dur-val">{duration}s</span>
               <div className="pxv-dur-bar">
-                <div className="pxv-dur-fill" style={{ width: `${((duration - 2) / Math.max(1, maxDuration - 2)) * 100}%` }} />
+                <div className="pxv-dur-track">
+                  <div className="pxv-dur-fill" style={{ width: `${((duration - 2) / Math.max(1, maxDuration - 2)) * 100}%` }} />
+                </div>
+                <input
+                  className="pxv-dur-range"
+                  type="range"
+                  min={2}
+                  max={maxDuration}
+                  value={duration}
+                  aria-label="Clip duration in seconds"
+                  onChange={(e) => setDuration(Number(e.target.value))}
+                />
               </div>
             </div>
-            <input
-              className="pxv-dur-range"
-              type="range"
-              min={2}
-              max={maxDuration}
-              value={duration}
-              aria-label="Clip duration in seconds"
-              onChange={(e) => setDuration(Number(e.target.value))}
-            />
           </div>
 
           <div className="pxv-card">
