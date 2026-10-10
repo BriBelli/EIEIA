@@ -23,7 +23,7 @@ import { planFrames, type ShotFrame } from '../../lib/engine/shot-frames';
 // Registry DATA only. video-model-agent reaches the DB (and so the sqlite adapter), which a client
 // component must never pull into the bundle — MEDIA_MODELS is pure and is all the timeline needs.
 import { MEDIA_MODELS } from '../../lib/engine/media-registry';
-import { useChatTurnsStore } from '../../store/chat-turns-store';
+import { useChatTurnsStore, THREAD_STORAGE_KEY } from '../../store/chat-turns-store';
 
 const CAMERA_MOVES = ['rear tracking', 'handheld', 'slow push-in', 'drone pull-back', 'whip pan'];
 
@@ -237,6 +237,10 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
         body: JSON.stringify({
           prompt,
           render_prompt: prompt,
+          // The open thread, so the clip files under THIS project. Without it the route mints a
+          // fresh thread per render and the sequence strip — which reads by thread — never sees
+          // what was just paid for.
+          thread_id: threadId ?? undefined,
           shot: {
             durationSec: duration,
             models: [model.id],
@@ -259,7 +263,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
         buffer = lines.pop() ?? '';
         for (const line of lines) {
           if (!line.trim()) continue;
-          let evt: { type?: string; stage?: string; url?: string; modelLabel?: string; message?: string };
+          let evt: { type?: string; stage?: string; url?: string; modelLabel?: string; message?: string; thread_id?: string };
           try {
             evt = JSON.parse(line);
           } catch {
@@ -268,6 +272,12 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
           if (evt.type === 'fan_model' && evt.stage) setStage(evt.stage);
           else if (evt.type === 'clip' && evt.url) setClips((c) => [...c, { url: evt.url!, modelLabel: evt.modelLabel ?? '' }]);
           else if (evt.type === 'gen_error' && evt.message) toastManager.info(evt.message);
+          // A render from a blank workspace is the project's first act: adopt the thread the route
+          // created so the strip, the chat and the next render all land in the same place.
+          else if (evt.type === 'done' && evt.thread_id && !threadId) {
+            useChatTurnsStore.setState({ threadId: evt.thread_id });
+            try { window.localStorage.setItem(THREAD_STORAGE_KEY, evt.thread_id); } catch { /* private mode */ }
+          }
         }
       }
     } catch (err) {
