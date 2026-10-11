@@ -66,6 +66,17 @@ The agent box accepts `@plate at 0:04`.
   Prompt (agent-written, editable) → References (with a role) → Camera (framing only).
   One model at a time; "Also render on" removed.
 
+### 5. Images anchor the video — the Video editor *(done 2026-10-11)*
+- Brian, with the fight-scene method as reference: AI video is made from STILLS the piece must pass
+  through; each gap between two stills is one clip (start frame → end frame, the words say what
+  happens between); the clips chain into one continuous piece. The seams are the images.
+- Video canvas defaults to **Clips**; the **Editor** view is a row of anchors with a prompt + length per
+  gap. Render = one job, one shot per gap, each shot opening on its anchor and landing on the next —
+  the chain no longer extracts a bridging frame when the next shot brings its own anchor.
+- The agent is taught the method: with two or more pinned stills it plans one shot per gap, with
+  `startFrame`/`endFrame` set to the stills' urls. The one-clip card strip (mid-frames + per-segment
+  camera moves) is removed — it was a weaker version of this.
+
 ## Out of scope
 
 - Multi-track / layered timeline, audio tracks, titles, color — a later advanced view.

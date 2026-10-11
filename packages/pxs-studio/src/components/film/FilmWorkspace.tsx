@@ -137,7 +137,7 @@ export interface FilmWorkspaceProps {
   plan?: {
     modelId?: string;
     shot?: { resolution?: string; aspectRatio?: string; audio?: boolean; startFrame?: string; references?: string[] };
-    beats?: { prompt: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string }[];
+    beats?: { prompt: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string; startFrame?: string }[];
   } | null;
 }
 

@@ -35,8 +35,13 @@ export interface ChainBeat {
   keyframes?: { url: string; atSec: number }[];
   /** Timecoded instructions inside this shot. */
   timeline?: { atSec: number; note: string }[];
-  /** The still this shot lands on — only the LAST shot of a chain carries one. */
+  /** The still this shot lands on. In an anchored sequence every shot has one: the next anchor. */
   endFrame?: string;
+  /**
+   * The still this shot OPENS on, when the user anchored it. Overrides the bridged frame: an
+   * anchor is a deliberate image, a bridged frame is a fallback for when there is none.
+   */
+  startFrame?: string;
 }
 
 /** One produced link in the chain. */
@@ -154,6 +159,8 @@ export async function* runClipChain(
     const durationSec = beat.durationSec ?? defaultDuration;
     yield { type: 'beat_start', index: i, total: beats.length, prompt: beat.prompt, openedOn: openOn };
 
+    // An anchored shot opens on its own still; otherwise on the frame the last shot ended with.
+    if (beat.startFrame) openOn = beat.startFrame;
     const rendered = await deps.renderBeat({
       prompt: beat.prompt,
       durationSec,
@@ -191,6 +198,8 @@ export async function* runClipChain(
 
     // The LAST beat needs no bridging frame — asking for one would cost time and buy nothing.
     if (i === beats.length - 1) break;
+    // Nor does a next shot that brings its own anchor.
+    if (beats[i + 1]?.startFrame) continue;
 
     yield { type: 'bridging', index: i };
     const extracted = await deps.extractLastFrame(rendered.clip.url);

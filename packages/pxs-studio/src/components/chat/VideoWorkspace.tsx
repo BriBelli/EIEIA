@@ -3,11 +3,13 @@
 /* ─────────────────────────────────────────────────────────────────────────────
  * VideoWorkspace — the Video section: ONE clip at a time.
  *
- * Center = THE CANVAS, two views:
- *   Clips — the project's rendered clips as a grid (the Image results grid; a clip is a result).
- *   Shot  — the shot as cards in time, with the camera's move written between them:
- *           [Opening] ─(slow push-in)→ [Mid-frame · 0:04] ─(drone pull-back)→ [Closing]
- *           Room to work, and the agent fills it from a brief for anyone who would rather not type.
+ * Center = THE CANVAS, two views (Clips is the default):
+ *   Clips  — the project's rendered clips as a grid (the Image results grid; a clip is a result).
+ *   Editor — the video editor. IMAGES ANCHOR THE VIDEO: a row of stills the piece must pass
+ *            through, and each gap between two is one clip (start frame → end frame, the words say
+ *            what happens between). Render the row and the clips chain into one continuous piece.
+ *            This is how AI video is actually made; the agent fills it from a brief for anyone who
+ *            would rather not type.
  * Right-of-center = THE PANEL, a short form in the order the decisions are made:
  *   Model (with its audio switch) → Duration → Prompt (agent-written, editable) → References (with
  *   a role) → Camera (framing). Nothing about MOTION lives here — motion is per segment, on the canvas.
@@ -23,7 +25,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../ui';
 import { toastManager } from '../Toast';
-import { FrameTimeline, shotPositions } from './FrameTimeline';
+import { AnchorEditor, type Anchor, type Gap } from './AnchorEditor';
 import { ImageStage, type StageImage } from './ImageStage';
 import { planFrames, framesToRequest, type ShotFrame } from '../../lib/engine/shot-frames';
 // The registry is static data: a client component must never pull the agents into the bundle —
@@ -185,8 +187,10 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
   const [duration, setDuration] = useState(6);
   const [audio, setAudio] = useState(true);
   const [frames, setFrames] = useState<ShotFrame[]>([]);
-  /** The camera's move per segment of the canvas strip, by segment index. */
-  const [segments, setSegments] = useState<Record<number, string>>({});
+  /** The editor: images that anchor the video, and what happens between each pair. */
+  const [anchors, setAnchors] = useState<Anchor[]>([]);
+  const [gaps, setGaps] = useState<Gap[]>([]);
+  const endOffer = framePlan?.offers.find((o) => o.slot === 'end');
   /** What each reference is FOR, by frame id. */
   const [refRoles, setRefRoles] = useState<Record<string, string>>({});
   const [framing, setFraming] = useState('');
@@ -215,11 +219,20 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     const sh = plan?.shot;
     if (!sh || frames.length > 0) return;
     const next: ShotFrame[] = [];
-    if (sh.startFrame) next.push({ id: 'agent-start', slot: 'start', url: sh.startFrame, atSec: 0 });
-    for (const [i, k] of (sh.keyframes ?? []).entries()) next.push({ id: `agent-key-${i}`, slot: 'key', url: k.url, atSec: k.atSec });
-    if (sh.endFrame) next.push({ id: 'agent-end', slot: 'end', url: sh.endFrame });
     for (const [i, r] of (sh.references ?? []).entries()) next.push({ id: `agent-ref-${i}`, slot: 'reference', url: r });
     if (next.length > 0) setFrames(next);
+    // The pinned stills become the editor's anchors, in time order.
+    if (anchors.length === 0) {
+      const pinned = [
+        ...(sh.startFrame ? [{ at: 0, url: sh.startFrame }] : []),
+        ...(sh.keyframes ?? []).map((k) => ({ at: k.atSec, url: k.url })),
+        ...(sh.endFrame ? [{ at: Number.MAX_SAFE_INTEGER, url: sh.endFrame }] : []),
+      ].sort((a, b) => a.at - b.at);
+      if (pinned.length > 0) {
+        setAnchors(pinned.map((p, i) => ({ id: `agent-anchor-${i}`, url: p.url })));
+        if (pinned.length >= 2) setView('editor');
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan?.shot?.startFrame, plan?.shot?.endFrame, plan?.shot?.keyframes, plan?.shot?.references]);
 
@@ -260,15 +273,67 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
       .join('; ');
     const prompt = [scene.trim(), framingWords ? `Camera: ${framingWords}.` : '', roleWords ? `References: ${roleWords}.` : ''].filter(Boolean).join(' ');
     const req = framesToRequest(frames);
-    // Each segment's camera move is a line of the script at the second the segment starts.
-    const positions = shotPositions(frames, duration);
-    const motion = Object.entries(segments)
-      .map(([i, move]) => ({ i: Number(i), move: move.trim() }))
-      .filter(({ i, move }) => move && i < positions.length - 1)
-      .map(({ i, move }) => ({ atSec: positions[i]!.atSec, note: `camera: ${move}` }));
-    const timeline = [...(req.timeline ?? []), ...motion].sort((a, b) => a.atSec - b.atSec);
-    return { prompt, shot: { ...req, ...(timeline.length ? { timeline } : {}) } };
+    return { prompt, shot: req, framingWords, roleWords };
   };
+
+  /**
+   * THE EDITOR RENDERS AS A CHAIN. Each gap is one shot: it opens on its anchor and lands on the
+   * next, with its own words and length. The job outlives this request; the clips land in the grid
+   * as they finish and the sequence goes to Film.
+   */
+  async function renderAnchored() {
+    if (!model || anchors.length < 2) return;
+    const { framingWords, roleWords } = composeRequest();
+    const tail = [scene.trim(), framingWords ? `Camera: ${framingWords}.` : '', roleWords ? `References: ${roleWords}.` : ''].filter(Boolean).join(' ');
+    const beats = gaps.slice(0, anchors.length - 1).map((g, i) => ({
+      prompt: [g.prompt.trim(), tail].filter(Boolean).join(' ') || tail || `From image ${i + 1} to image ${i + 2}.`,
+      durationSec: g.durationSec,
+      startFrame: anchors[i]!.url,
+      ...(endOffer && endOffer.capacity > 0 ? { endFrame: anchors[i + 1]!.url } : {}),
+    }));
+    setRendering(true);
+    setStage('Starting…');
+    try {
+      const res = await fetch('/api/jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          beats,
+          modelId: model.id,
+          audio: audio && !!model.video?.nativeAudio,
+          references: references.map((r) => r.url),
+          thread_id: threadId ?? undefined,
+        }),
+      });
+      const data = (await res.json()) as { jobId?: string; error?: string; threadId?: string };
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const jobId = data.jobId;
+      if (data.threadId && !threadId) {
+        useChatTurnsStore.setState({ threadId: data.threadId });
+        try { window.localStorage.setItem(THREAD_STORAGE_KEY, data.threadId); } catch { /* private mode */ }
+      }
+      toastManager.success(`Rendering ${beats.length} ${beats.length === 1 ? 'clip' : 'clips'} — they land in Clips as they finish`);
+      setView('clips');
+      // Watch the job: refresh the grid as each clip lands; stop when it settles.
+      if (jobId) {
+        const poll = async () => {
+          try {
+            const r = await fetch(`/api/jobs/${jobId}`, { cache: 'no-store' });
+            const j = (await r.json()) as { status?: string; progress?: { stage?: string }; clips?: unknown[] };
+            setStage(j.progress?.stage ?? '');
+            setClips((c) => (j.clips && j.clips.length !== c.length ? Array.from({ length: j.clips!.length }, () => ({ url: '', modelLabel: '' })) : c));
+            if (j.status === 'running' || j.status === 'queued') setTimeout(poll, 3000);
+            else { setRendering(false); setStage(''); }
+          } catch { setTimeout(poll, 5000); }
+        };
+        void poll();
+      } else { setRendering(false); setStage(''); }
+    } catch (err) {
+      toastManager.info(err instanceof Error ? err.message : 'The render could not start.');
+      setRendering(false);
+      setStage('');
+    }
+  }
 
   async function renderClip() {
     if (!scene.trim() || !model) return;
@@ -312,7 +377,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
           let evt: { type?: string; stage?: string; url?: string; modelLabel?: string; message?: string; thread_id?: string };
           try { evt = JSON.parse(line); } catch { continue; }
           if (evt.type === 'fan_model' && evt.stage) setStage(evt.stage);
-          else if (evt.type === 'clip' && evt.url) { setClips((c) => [...c, { url: evt.url!, modelLabel: evt.modelLabel ?? '' }]); setView('clips'); }
+          else if (evt.type === 'clip' && evt.url) setClips((c) => [...c, { url: evt.url!, modelLabel: evt.modelLabel ?? '' }]);
           else if (evt.type === 'gen_error' && evt.message) toastManager.info(evt.message);
           // A render from a blank workspace is the project's first act: adopt the thread the route
           // created so the grid, the chat and the next render all land in the same place.
@@ -332,14 +397,14 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
   }
 
   // ── The canvas ────────────────────────────────────────────────────────────────────────────────
-  const [view, setView] = useState<'clips' | 'shot'>('shot');
+  const [view, setView] = useState<'clips' | 'editor'>('clips');
   useEffect(() => {
     try {
       const v = window.localStorage.getItem(VIEW_KEY);
-      if (v === 'clips' || v === 'shot') setView(v);
+      if (v === 'clips' || v === 'editor') setView(v);
     } catch { /* private mode */ }
   }, []);
-  const chooseView = (v: 'clips' | 'shot') => {
+  const chooseView = (v: 'clips' | 'editor') => {
     setView(v);
     try { window.localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ }
   };
@@ -431,15 +496,16 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
       {/* THE CANVAS */}
       <div className="pxv-board">
         <div className="pxv-board-head">
-          <span className="pxv-label">{view === 'shot' ? 'Shot' : 'Clips'}</span>
+          <span className="pxv-label">{view === 'editor' ? 'Editor' : 'Clips'}</span>
           {view === 'clips' && projectClips.length > 0 ? <span className="pxv-why">{projectClips.length} in this project</span> : null}
+          {view === 'editor' ? <span className="pxv-why">images anchor the video · each gap is one clip</span> : null}
           <span style={{ flex: 1 }} />
           <div className="pxv-views" role="tablist" aria-label="Canvas view">
-            <button type="button" className="pxv-view" role="tab" aria-selected={view === 'shot'} data-on={view === 'shot' ? 'true' : 'false'} onClick={() => chooseView('shot')}>
-              <Icon name="sparkles" size={12} /> Shot
-            </button>
             <button type="button" className="pxv-view" role="tab" aria-selected={view === 'clips'} data-on={view === 'clips' ? 'true' : 'false'} onClick={() => chooseView('clips')}>
               <Icon name="grid" size={12} /> Clips{projectClips.length ? ` · ${projectClips.length}` : ''}
+            </button>
+            <button type="button" className="pxv-view" role="tab" aria-selected={view === 'editor'} data-on={view === 'editor' ? 'true' : 'false'} onClick={() => chooseView('editor')}>
+              <Icon name="sparkles" size={12} /> Editor{anchors.length ? ` · ${anchors.length}` : ''}
             </button>
           </div>
         </div>
@@ -454,11 +520,16 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
           </div>
         ) : null}
 
-        {view === 'shot' ? (
+        {view === 'editor' ? (
           <div className="pxv-board-scroll">
-            {framePlan ? (
-              <FrameTimeline plan={framePlan} frames={frames} durationSec={duration} onChange={setFrames} segments={segments} onSegmentsChange={setSegments} />
-            ) : null}
+            <AnchorEditor
+              anchors={anchors}
+              gaps={gaps}
+              onChange={(a, g) => { setAnchors(a); setGaps(g); }}
+              maxDurationSec={maxDuration}
+              endFrameSupported={!!endOffer && endOffer.capacity > 0}
+              endFrameWhy={endOffer?.unavailable}
+            />
           </div>
         ) : (
           <div className="pxv-grid">
@@ -529,7 +600,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
 
           {/* DURATION */}
           <div className="pxv-card">
-            <div className="pxv-card-label">Duration <span className="pxv-card-hint">up to {maxDuration}s on this model</span></div>
+            <div className="pxv-card-label">Duration <span className="pxv-card-hint">{anchors.length >= 2 ? 'each clip has its own length in the editor' : `up to ${maxDuration}s on this model`}</span></div>
             <div className="pxv-dur">
               <span className="pxv-dur-val">{duration}s</span>
               <div className="pxv-dur-bar">
@@ -585,7 +656,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
             <div className="pxv-why">
               {!refOffer || refOffer.capacity === 0
                 ? refOffer?.unavailable ?? 'This model takes no reference images.'
-                : 'A character, a style, a scene, an object — held across the whole shot. Pin an image to a second on the canvas instead.'}
+                : 'A character, a style, a scene, an object — held across the whole shot. An image the video must pass THROUGH is an anchor, in the editor.'}
             </div>
           </div>
 
@@ -603,9 +674,15 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
           </div>
         </div>
 
-        <button type="button" className="pxv-render" disabled={rendering || !scene.trim()} onClick={() => void renderClip()}>
-          <Icon name="sparkles" size={16} /> {rendering ? `${stage || 'Rendering'} · ${elapsed}s` : 'Render clip'}
-        </button>
+        {anchors.length >= 2 ? (
+          <button type="button" className="pxv-render" disabled={rendering} onClick={() => void renderAnchored()} title="Each gap between two images renders as one clip, then they chain">
+            <Icon name="sparkles" size={16} /> {rendering ? `${stage || 'Rendering'}` : `Render ${anchors.length - 1} ${anchors.length - 1 === 1 ? 'clip' : 'clips'}`}
+          </button>
+        ) : (
+          <button type="button" className="pxv-render" disabled={rendering || !scene.trim()} onClick={() => void renderClip()}>
+            <Icon name="sparkles" size={16} /> {rendering ? `${stage || 'Rendering'} · ${elapsed}s` : 'Render clip'}
+          </button>
+        )}
       </div>
 
       {/* AGENT — the same conversation + composer as everywhere else. */}

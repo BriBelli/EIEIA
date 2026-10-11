@@ -40,7 +40,12 @@ export async function runVideoJob(repo: Repository, job: Job): Promise<void> {
 
     // The user's own pinned frames, persisted once for the whole run.
     const referenceAssetIds = await persistReferences(
-      [job.spec.startFrame, ...(job.spec.references ?? [])],
+      [
+        job.spec.startFrame,
+        ...(job.spec.references ?? []),
+        // Anchors: each shot's own opening and closing stills.
+        ...(job.spec.beats ?? []).flatMap((b) => [b.startFrame, b.endFrame, ...(b.keyframes ?? []).map((k) => k.url)]),
+      ],
       { repo, userId: job.user_id, threadId: job.thread_id ?? '', interactionId: job.interaction_id ?? '' },
     );
 

@@ -194,7 +194,7 @@ export interface A2UIBuilderBlock {
   /** A PROPOSED CHAIN — the brief is a sequence of beats no model can stage in one render, so each
    *  becomes its own clip opening on the still the last one ended with. A proposal, never a
    *  dispatch: N beats is N renders, and the user approves the price first. */
-  beats?: { prompt: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string }[];
+  beats?: { prompt: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string; startFrame?: string }[];
 }
 
 /** Any A2UI block a turn can carry. */

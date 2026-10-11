@@ -52,7 +52,7 @@ export async function POST(req: Request) {
     thread_id?: string;
     kind?: 'video_chain' | 'video_render';
     prompt?: string;
-    beats?: { prompt?: string; durationSec?: number; keyframes?: { url?: string; atSec?: number }[]; timeline?: { atSec?: number; note?: string }[]; endFrame?: string }[];
+    beats?: { prompt?: string; durationSec?: number; keyframes?: { url?: string; atSec?: number }[]; timeline?: { atSec?: number; note?: string }[]; endFrame?: string; startFrame?: string }[];
     modelId?: string;
     resolution?: string;
     aspectRatio?: string;
@@ -78,6 +78,7 @@ export async function POST(req: Request) {
         ? { timeline: b.timeline.filter((t): t is { atSec: number; note: string } => typeof t?.note === 'string' && typeof t?.atSec === 'number') }
         : {}),
       ...(typeof b?.endFrame === 'string' && b.endFrame ? { endFrame: b.endFrame } : {}),
+      ...(typeof b?.startFrame === 'string' && b.startFrame ? { startFrame: b.startFrame } : {}),
     }))
     .filter((b) => b.prompt.length > 0);
   const prompt = (body.prompt ?? '').trim();
@@ -85,8 +86,8 @@ export async function POST(req: Request) {
   // A CHAIN needs two or more beats; one beat is an ordinary render and chaining it would cost more
   // for the same shot.
   const kind: 'video_chain' | 'video_render' = beats.length >= 2 ? 'video_chain' : 'video_render';
-  if (kind === 'video_render' && !prompt) {
-    return Response.json({ error: 'A prompt, or two or more shots, is required.' }, { status: 400 });
+  if (kind === 'video_render' && !prompt && beats.length !== 1) {
+    return Response.json({ error: 'A prompt, or one or more shots, is required.' }, { status: 400 });
   }
   const modelId = (body.modelId ?? '').trim() || 'seedance-2.5';
 
@@ -133,7 +134,8 @@ export async function POST(req: Request) {
       interaction_id: newId('interaction'),
       totalBeats: kind === 'video_chain' ? beats.length : 1,
       spec: {
-        beats: kind === 'video_chain' ? beats : [{ prompt, durationSec: body.durationSec }],
+        // One anchored shot is a render with its own frames; a bare prompt is the old single render.
+        beats: kind === 'video_chain' ? beats : beats.length === 1 ? beats : [{ prompt, durationSec: body.durationSec }],
         prompt: prompt || undefined,
         modelId,
         resolution: body.resolution,

@@ -202,3 +202,33 @@ test('parseBeats: a bad duration falls back to the default rather than rendering
   const beats = parseBeats([{ prompt: 'a', durationSec: -4 }, { prompt: 'b', durationSec: 0 }], 6);
   assert.deepEqual(beats?.map((b) => b.durationSec), [6, 6]);
 });
+
+test('an ANCHORED sequence: each shot opens on its own still and lands on the next — nothing is bridged', async () => {
+  const opened: (string | undefined)[] = [];
+  const ended: (string | undefined)[] = [];
+  let extracted = 0;
+  const deps: ChainDeps = {
+    ...happyDeps(opened),
+    renderBeat: async ({ index, startFrame, endFrame }) => {
+      opened.push(startFrame);
+      ended.push(endFrame);
+      return { clip: { url: `https://provider.test/clip-${index}.mp4`, durationSec: 5 }, costUsd: 0.5 };
+    },
+    extractLastFrame: async (videoUrl) => { extracted += 1; return { frame: { url: `${videoUrl}#lastframe` } }; },
+  };
+  const anchored = [
+    { prompt: 'they run at each other', startFrame: 'a1.png', endFrame: 'a2.png' },
+    { prompt: 'the kick lands', startFrame: 'a2.png', endFrame: 'a3.png' },
+    { prompt: 'they back away', startFrame: 'a3.png', endFrame: 'a4.png' },
+  ];
+  await collect(runClipChain(anchored, deps));
+  assert.deepEqual(opened, ['a1.png', 'a2.png', 'a3.png'], 'each shot opens on ITS anchor, never on an extracted frame');
+  assert.deepEqual(ended, ['a2.png', 'a3.png', 'a4.png'], 'each shot lands on the next anchor');
+  assert.equal(extracted, 0, 'no bridging frame is extracted when the next shot brings its own anchor');
+});
+
+test('a mix: an unanchored shot after an anchored one still gets the bridged frame', async () => {
+  const opened: (string | undefined)[] = [];
+  await collect(runClipChain([{ prompt: 'a', startFrame: 'a1.png' }, { prompt: 'b' }], happyDeps(opened)));
+  assert.deepEqual(opened, ['a1.png', 'https://provider.test/clip-0.mp4#lastframe']);
+});

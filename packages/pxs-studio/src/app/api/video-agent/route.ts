@@ -55,7 +55,7 @@ export async function POST(req: Request) {
      * → run the chain instead of a single render. Never inferred from the agent's proposal alone:
      * N beats is N renders, and that spend is the user's to authorize.
      */
-    beats?: { prompt?: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string }[];
+    beats?: { prompt?: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string; startFrame?: string }[];
     /** The attachments as the user named and placed them — only the names are read here, to title the persisted uploads. */
     frames?: { url?: string; name?: string }[];
   };
@@ -240,7 +240,7 @@ export async function POST(req: Request) {
       // agent again: the beats are already decided, and re-planning here would spend tokens to
       // second-guess a decision the user has made. Straight to the renders.
       const approvedBeats = (body.beats ?? [])
-        .map((b) => ({ prompt: (b?.prompt ?? '').trim(), durationSec: b?.durationSec, keyframes: b?.keyframes, timeline: b?.timeline, endFrame: b?.endFrame }))
+        .map((b) => ({ prompt: (b?.prompt ?? '').trim(), durationSec: b?.durationSec, keyframes: b?.keyframes, timeline: b?.timeline, endFrame: b?.endFrame, startFrame: b?.startFrame }))
         .filter((b) => b.prompt.length > 0);
 
       if (approvedBeats.length >= 2) {

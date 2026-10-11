@@ -135,13 +135,14 @@ export function placeFramesOnShots<T extends { prompt: string; durationSec?: num
 }
 
 /** One line the agent reads, so a plan respects what the user pinned. */
-export function describePinnedFrames(shot: { startFrame?: string; endFrame?: string; keyframes?: { atSec: number }[]; references?: string[] } | undefined): string {
+export function describePinnedFrames(shot: { startFrame?: string; endFrame?: string; keyframes?: { atSec: number; url?: string }[]; references?: string[] } | undefined): string {
   if (!shot) return '';
   const parts: string[] = [];
-  if (shot.startFrame) parts.push('an OPENING still (the first frame is given — do not describe a different opening)');
-  for (const k of shot.keyframes ?? []) parts.push(`a still pinned at ${k.atSec}s (the shot must pass through it there)`);
-  if (shot.endFrame) parts.push('a CLOSING still (the last frame is given)');
+  // The stills are named by url so the agent can anchor shots with them (startFrame / endFrame).
+  if (shot.startFrame) parts.push(`an OPENING still [${shot.startFrame}] (the first frame is given — do not describe a different opening)`);
+  for (const k of shot.keyframes ?? []) parts.push(`a still pinned at ${k.atSec}s [${(k as { url?: string }).url ?? ''}] (the piece must pass through it there)`);
+  if (shot.endFrame) parts.push(`a CLOSING still [${shot.endFrame}] (the last frame is given)`);
   if (shot.references?.length) parts.push(`${shot.references.length} reference image${shot.references.length === 1 ? '' : 's'} guiding the whole shot`);
   if (parts.length === 0) return '';
-  return `PINNED BY THE USER: ${parts.join('; ')}. If you propose several shots, each pinned second falls inside one of them — plan the shot lengths so the pinned moments land where the user put them.`;
+  return `PINNED BY THE USER: ${parts.join('; ')}. With two or more stills, ANCHOR: one shot per gap, startFrame = the still it opens on, endFrame = the still it lands on (use the urls in brackets exactly).`;
 }

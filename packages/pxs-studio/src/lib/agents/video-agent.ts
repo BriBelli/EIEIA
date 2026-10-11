@@ -72,7 +72,7 @@ export interface VideoBuilderBlock {
    * It is a PROPOSAL, never a dispatch: N beats is N renders, so the user sees the beats and the
    * price and approves before anything is spent.
    */
-  beats?: { prompt: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string }[];
+  beats?: { prompt: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string; startFrame?: string }[];
 }
 
 export type VideoAgentEvent =
@@ -126,6 +126,7 @@ YOU ARE ALSO THE PERSON'S GUIDE TO THIS MODEL. You know what it can and cannot s
   Give each beat ONE action. Two actions in a beat recreates the exact averaging problem chaining exists to solve.
   Use 2-4 beats; more is usually a brief that wants editing, not chaining. OMIT ENTIRELY when the brief is a single moment — chaining a one-beat brief just costs more for the same shot.
   \`beats\` and \`shots\` are alternatives, never both: shots is one generation with internal cuts, beats is N generations bridged by frames.
+  IMAGES ANCHOR THE VIDEO. The professional method: stills the piece must pass through, in order, and each GAP between two stills is one clip — the first still is its start frame, the next is its end frame, the words say what happens between. When the user pins two or more stills (opening, mid-frames, closing), plan ONE shot per gap in \`beats\`: each with \`startFrame\` = the still it opens on and \`endFrame\` = the still it lands on, a prompt that describes ONLY what happens between those two images, and a short length (3–6s; fast action shorter). Never plan a single long shot across several pinned stills — the model averages them. Say in \`opener\` that the stills anchor the piece and each gap renders as its own clip.
   VIDEO IS ONE CLIP; A SEQUENCE IS A FILM. When you propose \`beats\` (two or more shots in order), say in \`opener\` that this is a film and the work is moving to the Film section, where the shots render in order and land in the sequence — one calm sentence, no apology.
   PINNED FRAMES: when the brief says frames are pinned, say in \`opener\` whether THIS model lands a pinned second exactly (it has native keyframes) or treats it as a request it may land a second or two late — a guarantee and a polite request must never sound the same.
   VOCABULARY WHEN YOU SPEAK TO THE USER: a chained render is a "shot" ("three shots: 5s, 4s, 6s") — never say "beat"; the JSON field is \`beats\` for the engine only. Cuts inside one render are "cuts".
@@ -138,7 +139,7 @@ VIDEO TASK VOCABULARY:
 __VIDEO_TASKS__
 
 Respond with ONLY a JSON object, no prose after it:
-{"opener":"<one sentence>","prompt":"...","task":"<slug|null>","durationSec":5,"resolution":"720p","aspectRatio":"16:9","audio":false,"shots":["..."],"beats":[{"prompt":"...","durationSec":4}],"parts":[{"id":"...","label":"...","guidance":"...","value":"...","recommend":"...","chips":["..."]}]}`;
+{"opener":"<one sentence>","prompt":"...","task":"<slug|null>","durationSec":5,"resolution":"720p","aspectRatio":"16:9","audio":false,"shots":["..."],"beats":[{"prompt":"...","durationSec":4,"startFrame":"<url of the still it opens on, when anchored>","endFrame":"<url of the still it lands on, when anchored>"}],"parts":[{"id":"...","label":"...","guidance":"...","value":"...","recommend":"...","chips":["..."]}]}`;
 
 /** The target model's formula + doctrine, rendered for the agent's instructions. */
 function videoFormulaBrief(f: VideoCapabilityFacts): string {
@@ -411,7 +412,10 @@ export async function* runVideoAgent(frame: VideoAgentFrame, turn: VideoAgentTur
       // which shot a pinned second falls in.
       beats: (() => {
         const shots = parseBeats(plan.beats, durationSec);
-        return shots ? placeFramesOnShots(shots, turn.shot?.keyframes, turn.shot?.endFrame, durationSec) : undefined;
+        if (!shots) return undefined;
+        // Shots the agent anchored itself are already placed — a pinned second has nothing to add.
+        if (shots.some((b) => b.startFrame || b.endFrame)) return shots;
+        return placeFramesOnShots(shots, turn.shot?.keyframes, turn.shot?.endFrame, durationSec);
       })(),
     },
   };
@@ -426,7 +430,7 @@ export async function* runVideoAgent(frame: VideoAgentFrame, turn: VideoAgentTur
  * beat is not a chain either — it is the ordinary single render, and chaining it would cost more
  * for the same shot.
  */
-export function parseBeats(raw: unknown, defaultDurationSec: number): { prompt: string; durationSec?: number }[] | undefined {
+export function parseBeats(raw: unknown, defaultDurationSec: number): { prompt: string; durationSec?: number; startFrame?: string; endFrame?: string }[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const beats = raw
     .map((b) => {
@@ -434,9 +438,11 @@ export function parseBeats(raw: unknown, defaultDurationSec: number): { prompt: 
       const prompt = typeof o.prompt === 'string' ? o.prompt.trim() : '';
       if (!prompt) return null;
       const d = typeof o.durationSec === 'number' && o.durationSec > 0 ? Math.round(o.durationSec) : defaultDurationSec;
-      return { prompt, durationSec: d };
+      const startFrame = typeof o.startFrame === 'string' && o.startFrame.trim() ? o.startFrame.trim() : undefined;
+      const endFrame = typeof o.endFrame === 'string' && o.endFrame.trim() ? o.endFrame.trim() : undefined;
+      return { prompt, durationSec: d, ...(startFrame ? { startFrame } : {}), ...(endFrame ? { endFrame } : {}) };
     })
-    .filter((b): b is { prompt: string; durationSec: number } => b != null);
+    .filter((b): b is { prompt: string; durationSec: number; startFrame?: string; endFrame?: string } => b != null);
   return beats.length >= 2 ? beats : undefined;
 }
 

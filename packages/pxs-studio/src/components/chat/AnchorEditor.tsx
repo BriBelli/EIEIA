@@ -1,0 +1,207 @@
+'use client';
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * AnchorEditor — the video editor: IMAGES ANCHOR THE VIDEO.
+ *
+ *   [anchor 1] ──(what happens · 5s)──▶ [anchor 2] ──(what happens · 5s)──▶ [anchor 3] ──▶ [+]
+ *
+ * This is how AI video is actually made (the fight-scene method): the images are the anchors the
+ * model holds on to, and each GAP between two anchors is one clip — the first image is its start
+ * frame, the next image is its end frame, and the words say what happens between them. Render the
+ * row and the clips chain into one continuous piece; the seams are the anchors themselves, so there
+ * is nothing to bridge.
+ *
+ * Every gap is its own shot: its own prompt, its own length. One anchor pair is one clip. Nothing
+ * here renders until the one button is pressed, and the price is said before it.
+ * ───────────────────────────────────────────────────────────────────────────── */
+
+import { useRef } from 'react';
+import { Icon } from '../ui';
+
+export interface Anchor {
+  id: string;
+  url: string;
+}
+export interface Gap {
+  /** What happens between this anchor and the next. */
+  prompt: string;
+  durationSec: number;
+}
+
+const CSS = `
+.pxa { display: flex; flex-direction: column; gap: var(--a2ui-space-4); min-width: 0; }
+.pxa-row { display: flex; align-items: flex-start; overflow-x: auto; padding: 4px 2px 12px; scrollbar-width: thin; }
+.pxa-anchor { flex: 0 0 232px; display: flex; flex-direction: column; gap: 6px; }
+.pxa-label { display: flex; align-items: center; gap: 8px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; color: var(--a2ui-text-secondary); min-height: 18px; }
+.pxa-n { width: 18px; height: 18px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; color: #fff; background: var(--pxs-brand-primary); }
+.pxa-img { position: relative; aspect-ratio: 16/9; border-radius: var(--a2ui-radius-md); overflow: hidden; border: 1px dashed var(--pxs-border-subtle, var(--a2ui-border)); background: var(--a2ui-bg-secondary);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--a2ui-text-tertiary); font-size: var(--a2ui-text-sm); cursor: pointer; }
+.pxa-img[data-filled='true'] { border-style: solid; cursor: default; }
+.pxa-img:hover:not([data-filled='true']) { border-color: var(--a2ui-accent); color: var(--a2ui-text-primary); }
+.pxa-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pxa-x { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border: none; border-radius: 999px; background: rgba(0,0,0,0.65); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.pxa-tools { display: flex; gap: 2px; }
+.pxa-ico { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border: none; background: none; border-radius: 6px; color: var(--a2ui-text-tertiary); cursor: pointer; }
+.pxa-ico:hover:not(:disabled) { color: var(--a2ui-text-primary); background: var(--a2ui-bg-hover); }
+.pxa-ico:disabled { opacity: 0.3; cursor: default; }
+.pxa-ico[data-flip='true'] svg { transform: rotate(180deg); }
+
+/* THE GAP — one clip. */
+.pxa-gap { flex: 0 0 200px; display: flex; flex-direction: column; gap: 6px; padding: 18px 10px 0; }
+.pxa-gap-head { display: flex; align-items: center; gap: 6px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--a2ui-text-tertiary); }
+.pxa-gap-line { flex: 1; height: 1px; background: var(--a2ui-border-default); }
+.pxa-gap textarea { width: 100%; min-height: 84px; resize: vertical; padding: 8px 10px; border-radius: var(--a2ui-radius-md); font: inherit; font-size: var(--a2ui-text-sm); line-height: 1.45;
+  background: var(--a2ui-bg-secondary); color: var(--a2ui-text-primary); border: 1px solid var(--pxs-border-subtle, var(--a2ui-border)); }
+.pxa-gap textarea::placeholder { color: var(--a2ui-text-tertiary); }
+.pxa-gap textarea:focus { outline: none; border-color: var(--a2ui-accent); }
+.pxa-dur { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--a2ui-text-tertiary); }
+.pxa-dur input { width: 56px; padding: 4px 6px; border-radius: 6px; font: inherit; font-variant-numeric: tabular-nums; background: var(--a2ui-bg-secondary); color: var(--a2ui-text-primary); border: 1px solid var(--pxs-border-subtle, var(--a2ui-border)); }
+
+.pxa-add { flex: 0 0 232px; align-self: flex-start; margin-top: 24px; aspect-ratio: 16/9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  border-radius: var(--a2ui-radius-md); border: 1px dashed var(--a2ui-border-default); background: none; color: var(--a2ui-text-tertiary); cursor: pointer; font: inherit; font-size: var(--a2ui-text-sm); }
+.pxa-add:hover { border-color: var(--a2ui-accent); color: var(--a2ui-text-primary); }
+.pxa-empty { padding: var(--a2ui-space-6) 0; color: var(--a2ui-text-tertiary); font-size: var(--a2ui-text-sm); line-height: 1.6; max-width: 520px; }
+.pxa-foot { font-size: var(--a2ui-text-xs); color: var(--a2ui-text-tertiary); line-height: 1.5; }
+`;
+
+export interface AnchorEditorProps {
+  anchors: Anchor[];
+  gaps: Gap[];
+  onChange: (anchors: Anchor[], gaps: Gap[]) => void;
+  maxDurationSec: number;
+  /** The model's honest word on end frames: true when it lands on a given still. */
+  endFrameSupported: boolean;
+  endFrameWhy?: string;
+}
+
+const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `a-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrameSupported, endFrameWhy }: AnchorEditorProps) {
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const pending = useRef<{ replace?: string }>({});
+
+  /** Gaps follow anchors: always exactly anchors.length − 1, old prompts kept by position. */
+  const fit = (a: Anchor[], g: Gap[]): Gap[] =>
+    Array.from({ length: Math.max(0, a.length - 1) }, (_, i) => g[i] ?? { prompt: '', durationSec: Math.min(5, maxDurationSec) });
+
+  const pick = (replace?: string) => {
+    pending.current = { replace };
+    fileRef.current?.click();
+  };
+  const onFiles = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const { replace } = pending.current;
+    const list = Array.from(files);
+    let next = [...anchors];
+    let done = 0;
+    list.forEach((file, idx) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const url = typeof reader.result === 'string' ? reader.result : '';
+        if (url) {
+          if (replace && idx === 0) next = next.map((a) => (a.id === replace ? { ...a, url } : a));
+          else next = [...next, { id: newId(), url }];
+        }
+        done += 1;
+        if (done === list.length) onChange(next, fit(next, gaps));
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+  const remove = (id: string) => {
+    const i = anchors.findIndex((a) => a.id === id);
+    const next = anchors.filter((a) => a.id !== id);
+    // Removing an anchor merges the two gaps around it: keep the earlier one's words.
+    const g = [...gaps];
+    if (i > 0 && i < gaps.length) g.splice(i, 1);
+    else if (i === 0) g.splice(0, 1);
+    else g.splice(g.length - 1, 1);
+    onChange(next, fit(next, g));
+  };
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= anchors.length) return;
+    const next = [...anchors];
+    const [a] = next.splice(from, 1);
+    next.splice(to, 0, a!);
+    onChange(next, fit(next, gaps));
+  };
+  const setGap = (i: number, change: Partial<Gap>) => onChange(anchors, fit(anchors, gaps).map((g, k) => (k === i ? { ...g, ...change } : g)));
+
+  const safeGaps = fit(anchors, gaps);
+  const total = safeGaps.reduce((t, g) => t + g.durationSec, 0);
+
+  return (
+    <div className="pxa">
+      <style>{CSS}</style>
+      <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { onFiles(e.target.files); e.target.value = ''; }} />
+
+      {anchors.length === 0 ? (
+        <div className="pxa-empty">
+          <b style={{ color: 'var(--a2ui-text-primary)' }}>Images anchor the video.</b> Add the stills the piece must pass through, in order — a close-up, the
+          swing, the landing. Each gap between two images is one clip: the first image is where it starts, the next is where it lands, and you say what
+          happens between. Render the row and the clips join into one continuous piece.
+        </div>
+      ) : null}
+
+      <div className="pxa-row">
+        {anchors.map((a, i) => (
+          <span key={a.id} style={{ display: 'contents' }}>
+            <div className="pxa-anchor">
+              <div className="pxa-label"><span className="pxa-n">{i + 1}</span> {i === 0 ? 'Opens on' : i === anchors.length - 1 ? 'Lands on' : 'Anchor'}</div>
+              <div className="pxa-img" data-filled={!!a.url} onClick={() => { if (!a.url) pick(a.id); }} title={a.url ? undefined : 'Choose an image'}>
+                {a.url ? (
+                  <>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={a.url} alt={`anchor ${i + 1}`} />
+                    <button type="button" className="pxa-x" aria-label="Remove anchor" onClick={(e) => { e.stopPropagation(); remove(a.id); }}>
+                      <Icon name="x" size={12} />
+                    </button>
+                  </>
+                ) : (
+                  <><Icon name="plus" size={15} /><span>Choose an image</span></>
+                )}
+              </div>
+              <div className="pxa-tools">
+                <button type="button" className="pxa-ico" data-flip="true" disabled={i === 0} onClick={() => move(i, i - 1)} title="Move earlier"><Icon name="arrow-right" size={13} /></button>
+                <button type="button" className="pxa-ico" disabled={i === anchors.length - 1} onClick={() => move(i, i + 1)} title="Move later"><Icon name="arrow-right" size={13} /></button>
+                <span style={{ flex: 1 }} />
+                <button type="button" className="pxa-ico" onClick={() => pick(a.id)} title="Replace the image"><Icon name="refresh-cw" size={13} /></button>
+              </div>
+            </div>
+
+            {i < anchors.length - 1 ? (
+              <div className="pxa-gap">
+                <div className="pxa-gap-head"><span className="pxa-gap-line" />clip {i + 1}<span className="pxa-gap-line" /><Icon name="arrow-right" size={12} /></div>
+                <textarea
+                  value={safeGaps[i]?.prompt ?? ''}
+                  placeholder={`What happens from image ${i + 1} to image ${i + 2}…`}
+                  onChange={(e) => setGap(i, { prompt: e.target.value })}
+                  aria-label={`What happens in clip ${i + 1}`}
+                />
+                <div className="pxa-dur">
+                  <input type="number" min={2} max={maxDurationSec} step={1} value={safeGaps[i]?.durationSec ?? 5} onChange={(e) => setGap(i, { durationSec: Math.max(2, Math.min(maxDurationSec, Math.round(Number(e.target.value) || 5))) })} aria-label={`Length of clip ${i + 1} in seconds`} />
+                  seconds
+                </div>
+              </div>
+            ) : null}
+          </span>
+        ))}
+        <button type="button" className="pxa-add" onClick={() => pick()} title="Add the next image the video must pass through">
+          <Icon name="plus" size={18} />
+          <span>{anchors.length === 0 ? 'Add the first image' : 'Add the next image'}</span>
+        </button>
+      </div>
+
+      {anchors.length >= 2 ? (
+        <div className="pxa-foot">
+          {anchors.length} images · {safeGaps.length} {safeGaps.length === 1 ? 'clip' : 'clips'} · {total}s total.{' '}
+          {endFrameSupported
+            ? 'Each clip starts on its image and lands on the next — the seams are the images, so the piece is continuous.'
+            : `${endFrameWhy ?? 'This model does not take an end frame'} — each clip starts on its image; the landing is asked for in words.`}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export default AnchorEditor;

@@ -99,6 +99,8 @@ export interface ChainBeatInput {
   timeline?: { atSec: number; note: string }[];
   /** The still the last shot lands on. */
   endFrame?: string;
+  /** The still this shot opens on, when anchored. */
+  startFrame?: string;
 }
 
 interface JobClip {

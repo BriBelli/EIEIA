@@ -377,7 +377,7 @@ export interface Job extends BaseRecord {
   job_status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
   /** Everything needed to run — and to RESUME — the work, independent of the original request. */
   spec: {
-    beats?: { prompt: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string }[];
+    beats?: { prompt: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string; startFrame?: string }[];
     prompt?: string;
     modelId: string;
     resolution?: string;
