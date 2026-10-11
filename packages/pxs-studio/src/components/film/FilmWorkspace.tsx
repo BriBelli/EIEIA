@@ -29,8 +29,6 @@ import { toastManager } from '../Toast';
 import { StageViewer, type StageImage } from '../chat/ImageStage';
 import { downloadAsset } from '../../lib/download-asset';
 import { useChatTurnsStore } from '../../store/chat-turns-store';
-import { ChainPanel } from '../chat/ChainPanel';
-import { MEDIA_MODELS } from '../../lib/engine/media-registry';
 
 const CSS = `
 .pxfm { position: relative; flex: 1; display: flex; min-width: 0; }
@@ -105,7 +103,6 @@ const CSS = `
 .pxfm-scene-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .pxfm-scene-title { font-size: var(--a2ui-text-sm); color: var(--a2ui-text-primary); font-weight: var(--a2ui-font-medium); }
 
-.pxfm-plan { border-radius: var(--a2ui-radius-lg); padding: var(--a2ui-space-4); background: var(--a2ui-bg-secondary); box-shadow: 0 0 0 1px var(--pxs-border-subtle, var(--a2ui-border)); max-width: 880px; }
 .pxfm-empty { padding: var(--a2ui-space-8) 0; color: var(--a2ui-text-tertiary); font-size: var(--a2ui-text-sm); line-height: 1.6; max-width: 460px; }
 .pxfm-note { font-size: var(--a2ui-text-xs); color: var(--a2ui-text-tertiary); line-height: 1.5; }
 .pxfm-alert { padding: var(--a2ui-space-3); border-radius: var(--a2ui-radius-md); font-size: var(--a2ui-text-sm); color: var(--a2ui-warning, #d29922);
@@ -133,20 +130,11 @@ const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec 
 
 export interface FilmWorkspaceProps {
   renderConversation: () => React.ReactNode;
-  /** The agent's plan — when it proposes several shots in order, THIS is where they render. */
-  plan?: {
-    modelId?: string;
-    shot?: { resolution?: string; aspectRatio?: string; audio?: boolean; startFrame?: string; references?: string[] };
-    beats?: { prompt: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string; startFrame?: string }[];
-  } | null;
 }
 
-export function FilmWorkspace({ renderConversation, plan }: FilmWorkspaceProps) {
+export function FilmWorkspace({ renderConversation }: FilmWorkspaceProps) {
   const threadId = useChatTurnsStore((st) => st.threadId);
   const setActiveMedium = useChatTurnsStore((st) => st.setActiveMedium);
-  const videoModelId = useChatTurnsStore((st) => st.videoModelId);
-  const shots = plan?.beats && plan.beats.length >= 2 ? plan.beats : null;
-  const [reloadTick, setReloadTick] = useState(0);
 
   const [clips, setClips] = useState<Clip[]>([]);
   const [scenes, setScenes] = useState<SceneAsset[]>([]);
@@ -179,12 +167,7 @@ export function FilmWorkspace({ renderConversation, plan }: FilmWorkspaceProps) 
         // A saved cut wins. Clips it points at that no longer exist are dropped, quietly — the
         // asset is gone, there is nothing to show for it.
         const have = new Set(list.map((c) => c.assetId));
-        const saved = (sd.sequence?.items ?? []).filter((i) => have.has(i.clipAssetId));
-        // What the saved cut says, plus anything that landed here since (a chain mid-render).
-        setItems((prev) => {
-          const extra = prev.filter((i) => have.has(i.clipAssetId) && !saved.some((s) => s.clipAssetId === i.clipAssetId));
-          return [...saved, ...extra];
-        });
+        setItems((sd.sequence?.items ?? []).filter((i) => have.has(i.clipAssetId)));
       } catch {
         /* the section shows what it has */
       } finally {
@@ -192,12 +175,13 @@ export function FilmWorkspace({ renderConversation, plan }: FilmWorkspaceProps) 
       }
     })();
     return () => { cancelled = true; };
-  }, [threadId, reloadTick]);
+  }, [threadId]);
 
   // ── Persist: every change to the cut is the next PUT, debounced. ──────────────────────────────
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirty = useRef(false);
-  const queueSave = useCallback((next: Item[]) => {
+  const commit = useCallback((next: Item[]) => {
+    setItems(next);
     dirty.current = true;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
@@ -210,10 +194,6 @@ export function FilmWorkspace({ renderConversation, plan }: FilmWorkspaceProps) 
       }).catch(() => { dirty.current = true; });
     }, 500);
   }, [threadId]);
-  const commit = useCallback((next: Item[]) => {
-    setItems(next);
-    queueSave(next);
-  }, [queueSave]);
 
   const byId = useMemo(() => new Map(clips.map((c) => [c.assetId, c])), [clips]);
   const inCut = items.map((i) => byId.get(i.clipAssetId)).filter((c): c is Clip => !!c);
@@ -317,34 +297,7 @@ export function FilmWorkspace({ renderConversation, plan }: FilmWorkspaceProps) 
         </div>
 
         <div className="pxfm-scroll">
-          {/* THE SHOTS — the agent's plan renders HERE, and each clip drops into the sequence as it lands. */}
-          {shots ? (
-            <div className="pxfm-plan">
-              <ChainPanel
-                beats={shots}
-                modelId={videoModelId ?? plan?.modelId ?? 'seedance-2.5'}
-                resolution={plan?.shot?.resolution}
-                aspectRatio={plan?.shot?.aspectRatio}
-                audio={plan?.shot?.audio ?? !!MEDIA_MODELS.find((m) => m.id === (videoModelId ?? plan?.modelId))?.video?.nativeAudio}
-                threadId={threadId ?? undefined}
-                startFrame={plan?.shot?.startFrame}
-                references={plan?.shot?.references}
-                onClip={(c) => {
-                  // Into the sequence, in render order, once. Then the grid of clips catches up.
-                  setClips((prev) => (prev.some((x) => x.assetId === c.assetId) ? prev : [...prev, { assetId: c.assetId, url: c.url }]));
-                  setItems((prev) => {
-                    if (prev.some((i) => i.clipAssetId === c.assetId)) return prev;
-                    const next = [...prev, { clipAssetId: c.assetId }];
-                    queueSave(next);
-                    return next;
-                  });
-                  setReloadTick((n) => n + 1);
-                }}
-              />
-            </div>
-          ) : null}
-
-          {!loaded ? null : clips.length === 0 && !shots ? (
+          {!loaded ? null : clips.length === 0 ? (
             <div className="pxfm-empty">
               Nothing to cut yet.
               <br />

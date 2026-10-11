@@ -32,7 +32,6 @@ import { planFrames, framesToRequest, type ShotFrame } from '../../lib/engine/sh
 // MEDIA_MODELS is pure and is all the canvas needs.
 import { MEDIA_MODELS } from '../../lib/engine/media-registry';
 import { useChatTurnsStore, THREAD_STORAGE_KEY } from '../../store/chat-turns-store';
-import { ChainPanel } from './ChainPanel';
 
 /** Framing — where the camera IS. Motion (how it moves) is written per segment on the canvas. */
 const FRAMINGS = ['side profile', 'front three-quarter', 'rear three-quarter', 'low angle', 'high angle', 'wide', 'medium', 'close-up', 'drone / aerial', 'POV'];
@@ -222,12 +221,18 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     const next: ShotFrame[] = [];
     for (const [i, r] of (sh.references ?? []).entries()) next.push({ id: `agent-ref-${i}`, slot: 'reference', url: r });
     if (next.length > 0) setFrames(next);
-    // An ANCHORED plan from the agent fills the editor: the stills in order, a gap per shot.
+    // THE AGENT'S PLAN FILLS THE EDITOR. Each shot is a gap — its words, its length — between two
+    // anchors. Anchors the agent named (from pinned stills) are filled; the rest are empty slots
+    // for you to drop an image into, or leave empty and let the chain bridge them. A plan is never
+    // a wall of text on the canvas; it is the editor, filled in.
     const planned = plan?.beats ?? [];
-    if (anchors.length === 0 && planned.length >= 1 && planned.every((b) => b.startFrame)) {
-      const urls: string[] = [];
-      for (const b of planned) { if (b.startFrame && urls[urls.length - 1] !== b.startFrame) urls.push(b.startFrame); if (b.endFrame && urls[urls.length - 1] !== b.endFrame) urls.push(b.endFrame); }
-      setAnchors(urls.map((u, i) => ({ id: `agent-anchor-${i}`, url: u })));
+    if (anchors.length === 0 && planned.length >= 2) {
+      const slots: string[] = [];
+      for (const [i, b] of planned.entries()) {
+        if (i === 0) slots.push(b.startFrame ?? '');
+        slots.push(b.endFrame ?? planned[i + 1]?.startFrame ?? '');
+      }
+      setAnchors(slots.map((u, i) => ({ id: `agent-anchor-${i}`, url: u })));
       setGaps(planned.map((b) => ({ prompt: b.prompt, durationSec: Math.max(2, Math.round(b.durationSec ?? 5)) })));
       setView('editor');
       return;
@@ -299,8 +304,9 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     const beats = gaps.slice(0, anchors.length - 1).map((g, i) => ({
       prompt: [g.prompt.trim(), tail].filter(Boolean).join(' ') || tail || `From image ${i + 1} to image ${i + 2}.`,
       durationSec: g.durationSec,
-      startFrame: anchors[i]!.url,
-      ...(endOffer && endOffer.capacity > 0 ? { endFrame: anchors[i + 1]!.url } : {}),
+      // An empty slot means "bridge from the last clip's final frame" — the chain does that itself.
+      ...(anchors[i]!.url ? { startFrame: anchors[i]!.url } : {}),
+      ...(endOffer && endOffer.capacity > 0 && anchors[i + 1]!.url ? { endFrame: anchors[i + 1]!.url } : {}),
     }));
     setRendering(true);
     setStage('Starting…');
@@ -466,11 +472,8 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     [threadId],
   );
 
-  // Shots the agent planned WITHOUT anchors render here as a chain. Anchored ones went to the editor.
-  const plannedShots = plan?.beats && plan.beats.length >= 2 && !plan.beats.every((b) => b.startFrame) ? plan.beats : null;
-  const plannedSec = (plan?.beats ?? []).reduce((t, b) => t + (b.durationSec ?? 5), 0);
   // Long for ONE piece — the honest signal toward Film. A note, never a redirect.
-  const runsLong = plannedSec > 30 || (anchors.length >= 2 && gaps.slice(0, anchors.length - 1).reduce((t, g) => t + g.durationSec, 0) > 30);
+  const runsLong = anchors.length >= 2 && gaps.slice(0, anchors.length - 1).reduce((t, g) => t + g.durationSec, 0) > 30;
 
   // ── Panel chrome ──────────────────────────────────────────────────────────────────────────────
   const [builderOpen, setBuilderOpen] = useState(true);
@@ -535,28 +538,13 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
           </div>
         ) : null}
 
-        {plannedShots ? (
-          <div className="pxv-board-scroll">
-            <div style={{ maxWidth: 880 }}>
-              <ChainPanel
-                beats={plannedShots}
-                modelId={model?.id ?? plan?.modelId ?? 'seedance-2.5'}
-                resolution={plan?.shot?.resolution}
-                aspectRatio={plan?.shot?.aspectRatio}
-                audio={audio && !!model?.video?.nativeAudio}
-                threadId={threadId ?? undefined}
-                startFrame={plan?.shot?.startFrame}
-                references={references.map((r) => r.url)}
-                onClip={() => setClips((c) => [...c, { url: '', modelLabel: '' }])}
-              />
-            </div>
-          </div>
-        ) : view === 'editor' ? (
+        {view === 'editor' ? (
           <div className="pxv-board-scroll">
             <AnchorEditor
               anchors={anchors}
               gaps={gaps}
               onChange={(a, g) => { setAnchors(a); setGaps(g); }}
+              onClear={() => { setAnchors([]); setGaps([]); }}
               maxDurationSec={maxDuration}
               endFrameSupported={!!endOffer && endOffer.capacity > 0}
               endFrameWhy={endOffer?.unavailable}

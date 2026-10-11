@@ -59,7 +59,7 @@ const CSS = `
 .pxa-dur input { width: 56px; padding: 4px 6px; border-radius: 6px; font: inherit; font-variant-numeric: tabular-nums; background: var(--a2ui-bg-secondary); color: var(--a2ui-text-primary); border: 1px solid var(--pxs-border-subtle, var(--a2ui-border)); }
 
 .pxa-add { flex: 1 1 240px; max-width: 420px; align-self: flex-start; margin-top: 24px; aspect-ratio: 16/9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-  border-radius: var(--a2ui-radius-md); border: 1px dashed var(--a2ui-border-default); background: none; color: var(--a2ui-text-tertiary); cursor: pointer; font: inherit; font-size: var(--a2ui-text-sm); }
+  border-radius: var(--a2ui-radius-md); border: 1px dashed var(--a2ui-border-default); background: none; color: var(--a2ui-text-tertiary); cursor: pointer; font: inherit; font-size: var(--a2ui-text-sm); padding: 0 12px; }
 .pxa-add:hover { border-color: var(--a2ui-accent); color: var(--a2ui-text-primary); }
 .pxa-empty { padding: var(--a2ui-space-6) 0; color: var(--a2ui-text-tertiary); font-size: var(--a2ui-text-sm); line-height: 1.6; max-width: 520px; }
 .pxa-foot { font-size: var(--a2ui-text-xs); color: var(--a2ui-text-tertiary); line-height: 1.5; }
@@ -73,11 +73,12 @@ export interface AnchorEditorProps {
   /** The model's honest word on end frames: true when it lands on a given still. */
   endFrameSupported: boolean;
   endFrameWhy?: string;
+  onClear?: () => void;
 }
 
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `a-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrameSupported, endFrameWhy }: AnchorEditorProps) {
+export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrameSupported, endFrameWhy, onClear }: AnchorEditorProps) {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const pending = useRef<{ replace?: string }>({});
 
@@ -159,7 +160,7 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
                     </button>
                   </>
                 ) : (
-                  <><Icon name="plus" size={15} /><span>Choose an image</span></>
+                  <><Icon name="plus" size={15} /><span>{i === 0 ? 'Choose an image' : 'Image (or leave empty to bridge)'}</span></>
                 )}
               </div>
               <div className="pxa-tools">
@@ -194,11 +195,16 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
       </div>
 
       {anchors.length >= 2 ? (
-        <div className="pxa-foot">
-          {anchors.length} images · {safeGaps.length} {safeGaps.length === 1 ? 'clip' : 'clips'} · {total}s total.{' '}
-          {endFrameSupported
-            ? 'Each clip starts on its image and lands on the next — the seams are the images, so the piece is continuous.'
-            : `${endFrameWhy ?? 'This model does not take an end frame'} — each clip starts on its image; the landing is asked for in words.`}
+        <div className="pxa-foot" style={{ display: 'flex', gap: 12, alignItems: 'baseline' }}>
+          <span style={{ flex: 1 }}>
+            {anchors.filter((a) => a.url).length}/{anchors.length} images · {safeGaps.length} {safeGaps.length === 1 ? 'clip' : 'clips'} · {total}s total.{' '}
+            {anchors.some((a) => !a.url)
+              ? 'An empty slot is bridged: that clip opens on the frame the one before it ended on.'
+              : endFrameSupported
+                ? 'Each clip starts on its image and lands on the next — the seams are the images, so the piece is continuous.'
+                : `${endFrameWhy ?? 'This model does not take an end frame'} — each clip starts on its image; the landing is asked for in words.`}
+          </span>
+          {onClear ? <button type="button" className="pxa-ico" style={{ width: 'auto', padding: '0 8px', fontSize: 11 }} onClick={onClear} title="Clear the editor">Clear</button> : null}
         </div>
       ) : null}
     </div>

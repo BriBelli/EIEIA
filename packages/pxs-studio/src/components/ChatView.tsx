@@ -594,7 +594,7 @@ export default function ChatView({ initialPrompt }: Props) {
       {showIde ? (
         workspaceMedium === 'film' ? (
           /* FILM — the cut: clips in play order, a transition between each, one assembled file. */
-          <FilmWorkspace renderConversation={() => conversation(false)} plan={builder?.block ?? null} />
+          <FilmWorkspace renderConversation={() => conversation(false)} />
         ) : workspaceMedium === 'video' ? (
           /* VIDEO IDE — the storyboard + scene-builder scaffold (Agent reuses the same conversation). */
           /* The agent's plan has to LAND somewhere. Without the block, you write a detailed brief,
