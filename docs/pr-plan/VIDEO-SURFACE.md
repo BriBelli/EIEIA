@@ -57,6 +57,15 @@ The agent box accepts `@plate at 0:04`.
   reply which model honors the time exactly (FLUX.3) and which treats it as a request (the rest).
 - Chat input hint: "@ to reference a plate · add *at 0:04* to pin it to a second".
 
+### 4. Video = one clip; the canvas is the shot; the panel is a form *(done 2026-10-11)*
+- Brian's three calls after using 1–3: a multi-shot plan is Film's work, not Video's — the agent says
+  so and the store hands the user to Film, where the shots render and drop into the sequence.
+- The card strip moves to the **canvas** (`Shot | Clips` views) with room to work; the camera's
+  MOTION is written per segment between cards, because motion changes within a shot.
+- The panel is a short form in decision order: Model (audio switch at its foot) → Duration →
+  Prompt (agent-written, editable) → References (with a role) → Camera (framing only).
+  One model at a time; "Also render on" removed.
+
 ## Out of scope
 
 - Multi-track / layered timeline, audio tracks, titles, color — a later advanced view.

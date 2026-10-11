@@ -584,6 +584,12 @@ export const useChatTurnsStore = create<ChatTurnsState>((set, get) => {
             }));
           } else if (evt.type === 'a2ui') {
             patch(id, { a2ui: evt.block });
+            // VIDEO MAKES ONE CLIP. A plan of several shots in order is a FILM — the work moves to
+            // the Film section, where the shots render and drop straight into the sequence.
+            const b = evt.block as { kind?: string; media?: string; beats?: unknown[] } | null;
+            if (b?.kind === 'builder' && b.media === 'video' && Array.isArray(b.beats) && b.beats.length >= 2 && get().activeMedium === 'video') {
+              set({ activeMedium: 'film' });
+            }
           } else if (evt.type === 'suggestions') {
             patch(id, { suggestions: Array.isArray(evt.items) ? evt.items : [] });
           } else if (evt.type === 'transfer') {

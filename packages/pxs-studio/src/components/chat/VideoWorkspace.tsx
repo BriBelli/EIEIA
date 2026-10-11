@@ -1,75 +1,104 @@
 'use client';
 
 /* ─────────────────────────────────────────────────────────────────────────────
- * VideoWorkspace — the Video section's IDE lens (the mock's three-panel video screen).
+ * VideoWorkspace — the Video section: ONE clip at a time.
  *
- * Center = THE WORK. While the agent has proposed shots (or a chain is rendering) the center is the
- *          shot plan with live per-shot progress and each clip inline as it lands — the thing you
- *          wait a minute for should be the thing you are looking at. Otherwise it is a grid of the
- *          project's clips, the same results grid the Image section uses (a clip is a result).
- * Right-of-center = SCENE BUILDER (Model, Scene, Duration, Sound, Shot cards, Camera) with a
- *          floating "Render clip" button.
- * Right = AGENT (the same conversation + composer as Image — passed in as `renderConversation`).
+ * Center = THE CANVAS, two views:
+ *   Clips — the project's rendered clips as a grid (the Image results grid; a clip is a result).
+ *   Shot  — the shot as cards in time, with the camera's move written between them:
+ *           [Opening] ─(slow push-in)→ [Mid-frame · 0:04] ─(drone pull-back)→ [Closing]
+ *           Room to work, and the agent fills it from a brief for anyone who would rather not type.
+ * Right-of-center = THE PANEL, a short form in the order the decisions are made:
+ *   Model (with its audio switch) → Duration → Prompt (agent-written, editable) → References (with
+ *   a role) → Camera (framing). Nothing about MOTION lives here — motion is per segment, on the canvas.
+ * Right = AGENT (the same conversation + composer as everywhere else).
  *
- * The sequence — clips in play order, transitions, assemble — is NOT here. It is the Film section
- * (docs/pr-plan/VIDEO-SURFACE.md); there is no room for it as a panel and it is a different job.
+ * Video is for ONE clip. A brief that needs several shots in order is a FILM: the agent says so and
+ * the work moves to the Film section (docs/pr-plan/VIDEO-SURFACE.md). If a sequence plan lands here
+ * anyway (a reload, an old thread), the center says where it lives and offers the way there.
+ *
  * Reuses ChatView's injected panel chrome (.pxs-agent-head / .pxs-resize), so it renders inside ChatView.
  * ───────────────────────────────────────────────────────────────────────────── */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../ui';
 import { toastManager } from '../Toast';
-import { FrameTimeline } from './FrameTimeline';
-import { ChainPanel } from './ChainPanel';
+import { FrameTimeline, shotPositions } from './FrameTimeline';
 import { ImageStage, type StageImage } from './ImageStage';
-import { planFrames, type ShotFrame } from '../../lib/engine/shot-frames';
-// Registry DATA only. video-model-agent reaches the DB (and so the sqlite adapter), which a client
-// component must never pull into the bundle — MEDIA_MODELS is pure and is all the timeline needs.
+import { planFrames, framesToRequest, type ShotFrame } from '../../lib/engine/shot-frames';
+// The registry is static data: a client component must never pull the agents into the bundle —
+// MEDIA_MODELS is pure and is all the canvas needs.
 import { MEDIA_MODELS } from '../../lib/engine/media-registry';
 import { useChatTurnsStore, THREAD_STORAGE_KEY } from '../../store/chat-turns-store';
 
-const CAMERA_MOVES = ['rear tracking', 'handheld', 'slow push-in', 'drone pull-back', 'whip pan'];
+/** Framing — where the camera IS. Motion (how it moves) is written per segment on the canvas. */
+const FRAMINGS = ['side profile', 'front three-quarter', 'rear three-quarter', 'low angle', 'high angle', 'wide', 'medium', 'close-up', 'drone / aerial', 'POV'];
+
+/** What a reference is FOR. Said to the model in words, since none here takes a role parameter. */
+const REF_ROLES: { id: string; label: string }[] = [
+  { id: 'character', label: 'Character' },
+  { id: 'style', label: 'Style' },
+  { id: 'scene', label: 'Scene' },
+  { id: 'object', label: 'Object' },
+];
 
 const CSS = `
 .pxv { position: relative; flex: 1; display: flex; min-width: 0; }
 
-/* ── THE CENTER ── */
+/* ── THE CANVAS ── */
 .pxv-board { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--a2ui-bg-app); }
 .pxv-board-head { display: flex; align-items: center; gap: var(--a2ui-space-3); padding: var(--a2ui-space-5) var(--a2ui-space-6) var(--a2ui-space-2); }
 .pxv-label { font-size: var(--a2ui-text-xs); font-weight: var(--a2ui-font-semibold); text-transform: uppercase;
   letter-spacing: 0.05em; color: var(--a2ui-text-tertiary); }
 .pxv-board-scroll { flex: 1; overflow-y: auto; padding: var(--a2ui-space-3) var(--a2ui-space-6) var(--a2ui-space-8); }
-/* The shot plan gets the width a plan needs to be read, not a sidebar's. */
-.pxv-plan { max-width: 880px; }
-/* The clip grid is the Image grid — it brings its own layout; this just lets it fill. */
 .pxv-grid { flex: 1; min-height: 0; display: flex; }
+/* The view pills — the same two-lens idea as the Image grid's. */
+.pxv-views { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--a2ui-radius-md); background: var(--a2ui-bg-secondary); border: 1px solid var(--pxs-border-subtle, var(--a2ui-border)); }
+.pxv-view { height: 26px; padding: 0 10px; border: none; border-radius: 6px; background: none; color: var(--a2ui-text-tertiary);
+  font-family: var(--a2ui-font-family); font-size: var(--a2ui-text-xs); font-weight: var(--a2ui-font-medium); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.pxv-view[data-on="true"] { background: var(--a2ui-bg-tertiary); color: var(--a2ui-text-primary); }
+/* A sequence plan that landed in Video: say where it lives, offer the way there. */
+.pxv-notice { display: flex; align-items: center; gap: var(--a2ui-space-3); margin: 0 var(--a2ui-space-6) var(--a2ui-space-3); padding: var(--a2ui-space-3) var(--a2ui-space-4);
+  border-radius: var(--a2ui-radius-md); background: var(--a2ui-bg-secondary); border: 1px solid var(--a2ui-accent); font-size: var(--a2ui-text-sm); color: var(--a2ui-text-primary); }
+.pxv-notice span { flex: 1; }
 
-/* ── SCENE BUILDER (center) ── */
+/* ── THE PANEL ── */
 .pxv-builder { position: relative; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0;
-  border-left: 1px solid var(--a2ui-border-subtle); background: var(--a2ui-bg-app); }
+  background: var(--a2ui-bg-app); border-left: 1px solid var(--a2ui-border-subtle); }
 .pxv-builder-scroll { flex: 1; overflow-y: auto; padding: var(--a2ui-space-5); display: flex; flex-direction: column; gap: var(--a2ui-space-4);
   /* Room under the last card for the floating Render button — it must never sit on a card's text. */
   padding-bottom: 88px; }
-.pxv-card { border: 1px solid var(--pxc-border-subtle); border-radius: var(--a2ui-radius-lg);
-  background: var(--pxc-bg-glass-frost); padding: var(--a2ui-space-4); }
+.pxv-card { border-radius: var(--a2ui-radius-lg); padding: var(--a2ui-space-4); background: var(--a2ui-bg-secondary);
+  box-shadow: 0 0 0 1px var(--pxs-border-subtle); display: flex; flex-direction: column; gap: var(--a2ui-space-3); }
 .pxv-card-label { font-size: var(--a2ui-text-xs); font-weight: var(--a2ui-font-semibold); text-transform: uppercase;
-  letter-spacing: 0.05em; color: var(--a2ui-text-tertiary); margin-bottom: var(--a2ui-space-3); }
-.pxv-textarea { width: 100%; box-sizing: border-box; min-height: 78px; resize: vertical; padding: 10px 12px;
-  border-radius: var(--a2ui-radius-md); border: 1px solid var(--a2ui-border-default); background: var(--a2ui-bg-input);
-  color: var(--a2ui-text-primary); font-family: var(--a2ui-font-family); font-size: var(--a2ui-text-md); line-height: 1.5; }
-.pxv-textarea:focus { outline: none; border-color: var(--a2ui-accent); box-shadow: 0 0 0 2px var(--a2ui-accent-subtle); }
+  letter-spacing: 0.05em; color: var(--a2ui-text-tertiary); display: flex; align-items: center; gap: 8px; }
+.pxv-card-hint { font-size: var(--a2ui-text-xs); color: var(--a2ui-text-tertiary); text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: auto; }
+.pxv-textarea { width: 100%; min-height: 96px; resize: vertical; padding: var(--a2ui-space-3); border-radius: var(--a2ui-radius-md);
+  background: var(--a2ui-bg-tertiary); color: var(--a2ui-text-primary); border: 1px solid var(--pxs-border-subtle);
+  font-family: var(--a2ui-font-family); font-size: var(--a2ui-text-sm); line-height: 1.5; }
+.pxv-textarea:focus { outline: none; border-color: var(--a2ui-accent); }
 .pxv-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .pxv-chip { height: 34px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px;
-  border: 1px solid var(--a2ui-border-default); border-radius: var(--a2ui-radius-full); background: none;
+  border-radius: var(--a2ui-radius-full, 999px); border: 1px solid var(--pxs-border-subtle); background: var(--a2ui-bg-tertiary);
   color: var(--a2ui-text-secondary); font-family: var(--a2ui-font-family); font-size: var(--a2ui-text-sm); cursor: pointer;
   transition: color var(--a2ui-transition-fast), border-color var(--a2ui-transition-fast), background var(--a2ui-transition-fast); }
 .pxv-chip:hover { color: var(--a2ui-text-primary); border-color: var(--a2ui-border-strong); }
 .pxv-chip[data-on="true"] { color: var(--pxs-accent-text); border-color: var(--a2ui-accent); background: var(--a2ui-accent-subtle); }
+.pxv-chip:disabled { opacity: 0.45; cursor: not-allowed; }
+.pxv-why { font-size: var(--a2ui-text-xs); color: var(--a2ui-text-tertiary); line-height: 1.5; }
+
+/* Audio — one line at the foot of the Model card: a label and a switch. */
+.pxv-audio { display: flex; align-items: center; gap: 10px; padding-top: var(--a2ui-space-3); border-top: 1px solid var(--pxs-border-subtle); font-size: var(--a2ui-text-sm); color: var(--a2ui-text-secondary); }
+.pxv-audio .pxv-why { margin-left: auto; text-align: right; }
+.pxv-switch { position: relative; width: 34px; height: 20px; border-radius: 999px; border: none; cursor: pointer; background: var(--a2ui-bg-tertiary); box-shadow: inset 0 0 0 1px var(--pxs-border-subtle); transition: background .15s ease; padding: 0; }
+.pxv-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--a2ui-text-tertiary); transition: transform .15s ease, background .15s ease; }
+.pxv-switch[data-on="true"] { background: var(--pxs-brand-secondary); box-shadow: none; }
+.pxv-switch[data-on="true"]::after { transform: translateX(14px); background: #fff; }
+.pxv-switch:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* Duration — ONE bar: the gradient fill is the track, the range input rides on top and is the only thing you drag. */
 .pxv-dur { display: flex; align-items: center; gap: var(--a2ui-space-4); }
-.pxv-dur-val { font-family: var(--a2ui-font-mono); font-size: var(--a2ui-text-2xl); color: var(--a2ui-text-primary);
-  min-width: 52px; font-variant-numeric: tabular-nums; }
-/* ONE bar: the gradient fill is the track, the range input rides on top of it and is the only thing
-   you drag. A second slider under a display bar is two controls for one number. */
+.pxv-dur-val { font-family: var(--a2ui-font-mono); font-size: var(--a2ui-text-2xl); color: var(--a2ui-text-primary); font-variant-numeric: tabular-nums; min-width: 2.6em; }
 .pxv-dur-bar { position: relative; flex: 1; height: 18px; display: flex; align-items: center; }
 .pxv-dur-track { position: absolute; left: 0; right: 0; height: 6px; border-radius: var(--a2ui-radius-full); background: var(--a2ui-bg-tertiary); overflow: hidden; pointer-events: none; }
 .pxv-dur-fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--pxs-brand-primary), var(--pxs-brand-secondary)); }
@@ -82,21 +111,28 @@ const CSS = `
 .pxv-dur-range::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%;
   background: var(--pxs-brand-secondary); border: 2px solid var(--a2ui-bg-primary); box-shadow: 0 0 0 1px var(--pxs-brand-secondary); }
 .pxv-dur-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px color-mix(in srgb, var(--pxs-brand-secondary) 45%, transparent); }
+
+/* References — the tray, each with what it is FOR. */
+.pxv-refs { display: flex; flex-wrap: wrap; gap: var(--a2ui-space-3); }
+.pxv-ref { width: 112px; display: flex; flex-direction: column; gap: 6px; }
+.pxv-ref-img { position: relative; aspect-ratio: 1; border-radius: var(--a2ui-radius-md); overflow: hidden; border: 1px solid var(--pxs-border-subtle); background: var(--a2ui-bg-tertiary); }
+.pxv-ref-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pxv-ref-x { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border: none; border-radius: 999px; background: rgba(0,0,0,0.65); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.pxv-ref select { width: 100%; padding: 4px 6px; border-radius: 6px; font: inherit; font-size: 11px; background: var(--a2ui-bg-tertiary); color: var(--a2ui-text-primary); border: 1px solid var(--pxs-border-subtle); }
+.pxv-ref-add { width: 112px; aspect-ratio: 1; border-radius: var(--a2ui-radius-md); border: 1px dashed var(--a2ui-border-default); background: none; color: var(--a2ui-text-tertiary);
+  cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-family: var(--a2ui-font-family); font-size: var(--a2ui-text-xs); }
+.pxv-ref-add:hover:not(:disabled) { border-color: var(--a2ui-accent); color: var(--a2ui-text-primary); }
+.pxv-ref-add:disabled { opacity: 0.4; cursor: not-allowed; }
+.pxv-input { width: 100%; padding: 8px 10px; border-radius: var(--a2ui-radius-md); font: inherit; font-size: var(--a2ui-text-sm); background: var(--a2ui-bg-tertiary); color: var(--a2ui-text-primary); border: 1px solid var(--pxs-border-subtle); }
+.pxv-input:focus { outline: none; border-color: var(--a2ui-accent); }
+
 .pxv-render { position: absolute; right: var(--a2ui-space-5); bottom: var(--a2ui-space-5);
-  display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; border: none;
-  border-radius: var(--a2ui-radius-lg); background: linear-gradient(135deg, var(--pxs-brand-primary), var(--pxs-brand-secondary));
-  color: #fff; font-family: var(--a2ui-font-family); font-size: var(--a2ui-text-md); font-weight: var(--a2ui-font-semibold);
-  cursor: pointer; box-shadow: var(--px-btn-glow); transition: filter var(--a2ui-transition-fast); }
+  height: 44px; padding: 0 20px; border: none; border-radius: var(--a2ui-radius-lg); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 8px; color: #fff; font-family: var(--a2ui-font-family);
+  font-size: var(--a2ui-text-sm); font-weight: var(--a2ui-font-semibold);
+  background: linear-gradient(135deg, var(--pxs-brand-primary), var(--pxs-brand-secondary)); box-shadow: 0 8px 24px rgba(0,0,0,0.35); }
 .pxv-render:hover { filter: brightness(1.06); }
 .pxv-render:disabled { filter: saturate(0.5); cursor: default; }
-/* The clip's slot exists WHILE it renders — a 1-3 minute wait with no visible home for the result
-   reads as nothing happening. */
-.pxv-why { font-size: var(--a2ui-text-xs); color: var(--a2ui-text-tertiary); line-height: 1.45; margin-top: 6px; }
-.pxv-chip:disabled { opacity: 0.45; cursor: not-allowed; }
-.pxv-chip-sm { height: 26px; padding: 0 10px; font-size: 11px; gap: 4px; }
-.pxv-also { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
-.pxv-also-label { font-size: 11px; color: var(--a2ui-text-tertiary); margin-right: 2px; }
-.pxv-also-note { flex-basis: 100%; font-size: 11px; color: var(--a2ui-text-tertiary); line-height: 1.4; }
 `;
 
 export interface VideoWorkspaceProps {
@@ -104,44 +140,230 @@ export interface VideoWorkspaceProps {
   /** The video agent's deconstruction of your brief — parts + the shot specs it chose. */
   plan?: {
     parts?: { id: string; label: string; value?: string }[];
-    shot?: { durationSec?: number; resolution?: string; aspectRatio?: string; audio?: boolean } & { startFrame?: string; endFrame?: string; keyframes?: { url: string; atSec: number }[]; references?: string[] };
+    shot?: { durationSec?: number; resolution?: string; aspectRatio?: string; audio?: boolean } & {
+      startFrame?: string;
+      endFrame?: string;
+      keyframes?: { url: string; atSec: number }[];
+      references?: string[];
+    };
     modelId?: string;
     media?: string;
-    /** A PROPOSED CHAIN — present when the brief is a sequence of beats the model cannot stage in
-     *  one render. Takes over the panel, because approving it is a different decision from tuning
-     *  a single shot: it is N renders, and it is priced and approved as one thing. */
+    /** A SEQUENCE — present when the brief is several shots in order. That is Film's work, not Video's. */
     beats?: { prompt: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string }[];
   } | null;
   /** Live part values (the agent edits these as you talk to it). */
   planValues?: Record<string, string>;
 }
 
+const VIEW_KEY = 'pxs-video-view';
+
 export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWorkspaceProps) {
-  const [scene, setScene] = useState('');
-  /**
-   * Which model this shot is being built FOR. The frame timeline renders that model's real slots, so
-   * the target has to be a choice rather than an assumption — an opening frame is a control on
-   * Seedance and an impossibility on a text-only model, and the surface must say which.
-   */
-  // Routable = vetted enough to spend on. Whether an adapter + key are actually present is a SERVER
-  // fact; the render call reports honestly if not, rather than the client guessing.
+  // ── Model ─────────────────────────────────────────────────────────────────────────────────────
+  // Routable = vetted enough to spend on. Whether an adapter + key are present is a SERVER fact; the
+  // render call reports honestly if not.
   const runnable = useMemo(
     () => MEDIA_MODELS.filter((m) => m.modalities.includes('video') && m.video && !m.preview && !m.needsResearch),
     [],
   );
-  // Shared, not local: the agent panel plans for whatever is selected here.
+  // Shared, not local: the agent plans for whatever is selected here. ONE model — video is priced
+  // per second and a comparison fan belongs to a deliberate decision, not a default.
   const storedModelId = useChatTurnsStore((st) => st.videoModelId);
-  // The project this chain belongs to, so its clips are never orphaned.
+  const setVideoModelId = useChatTurnsStore((st) => st.setVideoModelId);
+  const setActiveMedium = useChatTurnsStore((st) => st.setActiveMedium);
   const threadId = useChatTurnsStore((st) => st.threadId);
+  const modelId = storedModelId ?? runnable[0]?.id ?? '';
+  useEffect(() => {
+    if (!storedModelId && runnable[0]) setVideoModelId(runnable[0].id);
+  }, [storedModelId, runnable, setVideoModelId]);
+  const model = runnable.find((m) => m.id === modelId) ?? runnable[0];
+  const framePlan = useMemo(() => (model ? planFrames(model) : null), [model]);
+  const maxDuration = model?.video?.maxDurationSec ?? 15;
+
+  // ── The shot ──────────────────────────────────────────────────────────────────────────────────
+  const [scene, setScene] = useState('');
+  const [touched, setTouched] = useState(false);
+  const [duration, setDuration] = useState(6);
+  const [audio, setAudio] = useState(true);
+  const [frames, setFrames] = useState<ShotFrame[]>([]);
+  /** The camera's move per segment of the canvas strip, by segment index. */
+  const [segments, setSegments] = useState<Record<number, string>>({});
+  /** What each reference is FOR, by frame id. */
+  const [refRoles, setRefRoles] = useState<Record<string, string>>({});
+  const [framing, setFraming] = useState('');
+  const [framingText, setFramingText] = useState('');
 
   /**
-   * The project's clips, for the grid. Read from the same endpoint the Film section will read —
-   * one list, two views. Refetched when a render lands here or a chain job finishes.
+   * THE DECONSTRUCTION LANDS HERE. The agent returns the model's formula filled in plus the specs it
+   * chose — those become the panel's contents. It fills, it does not overwrite: once you have edited
+   * the prompt yourself, a later plan does not wipe your words.
    */
+  useEffect(() => {
+    if (!plan || touched) return;
+    const assembled = (plan.parts ?? [])
+      .map((p) => (planValues?.[p.id] ?? p.value ?? '').trim())
+      .filter(Boolean)
+      .join('. ');
+    if (assembled) setScene(assembled);
+    if (plan.shot?.durationSec) setDuration((d) => plan.shot!.durationSec ?? d);
+    if (typeof plan.shot?.audio === 'boolean') setAudio(plan.shot.audio);
+  }, [plan, planValues, touched]);
+
+  // What the user pinned in the agent box (`@plate at 0:04`) comes back on the plan — put it on the
+  // cards, so the canvas shows the shot the agent planned. Only when the cards are empty: a card the
+  // user has already set here is theirs.
+  useEffect(() => {
+    const sh = plan?.shot;
+    if (!sh || frames.length > 0) return;
+    const next: ShotFrame[] = [];
+    if (sh.startFrame) next.push({ id: 'agent-start', slot: 'start', url: sh.startFrame, atSec: 0 });
+    for (const [i, k] of (sh.keyframes ?? []).entries()) next.push({ id: `agent-key-${i}`, slot: 'key', url: k.url, atSec: k.atSec });
+    if (sh.endFrame) next.push({ id: 'agent-end', slot: 'end', url: sh.endFrame });
+    for (const [i, r] of (sh.references ?? []).entries()) next.push({ id: `agent-ref-${i}`, slot: 'reference', url: r });
+    if (next.length > 0) setFrames(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan?.shot?.startFrame, plan?.shot?.endFrame, plan?.shot?.keyframes, plan?.shot?.references]);
+
+  const references = frames.filter((f) => f.slot === 'reference');
+  const refOffer = framePlan?.offers.find((o) => o.slot === 'reference');
+  const refFileRef = useRef<HTMLInputElement | null>(null);
+  const addReferences = (files: FileList | null) => {
+    if (!files || !refOffer) return;
+    const room = refOffer.capacity - references.length;
+    Array.from(files).slice(0, Math.max(0, room)).forEach((file) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const url = typeof reader.result === 'string' ? reader.result : '';
+        if (!url) return;
+        const id = `ref-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        setFrames((prev) => [...prev, { id, slot: 'reference', url }]);
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  // ── Render ────────────────────────────────────────────────────────────────────────────────────
+  const [rendering, setRendering] = useState(false);
+  const [stage, setStage] = useState('');
+  const [elapsed, setElapsed] = useState(0);
+  const [clips, setClips] = useState<{ url: string; modelLabel: string }[]>([]);
+
+  /**
+   * The prompt the model gets: the scene, the framing, what each reference is for. The camera moves
+   * per segment and the words on each card travel as a timecoded script; the pinned frames become
+   * the request's startFrame / keyframes / endFrame / references.
+   */
+  const composeRequest = () => {
+    const framingWords = [framing, framingText.trim()].filter(Boolean).join(', ');
+    const roleWords = references
+      .map((r, i) => (refRoles[r.id ?? ''] ? `@Image${i + 1} is the ${refRoles[r.id ?? '']}` : ''))
+      .filter(Boolean)
+      .join('; ');
+    const prompt = [scene.trim(), framingWords ? `Camera: ${framingWords}.` : '', roleWords ? `References: ${roleWords}.` : ''].filter(Boolean).join(' ');
+    const req = framesToRequest(frames);
+    // Each segment's camera move is a line of the script at the second the segment starts.
+    const positions = shotPositions(frames, duration);
+    const motion = Object.entries(segments)
+      .map(([i, move]) => ({ i: Number(i), move: move.trim() }))
+      .filter(({ i, move }) => move && i < positions.length - 1)
+      .map(({ i, move }) => ({ atSec: positions[i]!.atSec, note: `camera: ${move}` }));
+    const timeline = [...(req.timeline ?? []), ...motion].sort((a, b) => a.atSec - b.atSec);
+    return { prompt, shot: { ...req, ...(timeline.length ? { timeline } : {}) } };
+  };
+
+  async function renderClip() {
+    if (!scene.trim() || !model) return;
+    setRendering(true);
+    setStage('Sending…');
+    setElapsed(0);
+    const t0 = Date.now();
+    const ticker = setInterval(() => setElapsed(Math.round((Date.now() - t0) / 1000)), 1000);
+    const { prompt, shot } = composeRequest();
+    try {
+      const res = await fetch('/api/video-agent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt,
+          render_prompt: prompt,
+          // The open thread, so the clip files under THIS project.
+          thread_id: threadId ?? undefined,
+          shot: {
+            durationSec: duration,
+            models: [model.id],
+            fanModels: 1,
+            perModel: 1,
+            audio: audio && !!model.video?.nativeAudio,
+            ...shot,
+          },
+        }),
+      });
+      if (!res.body) throw new Error('no stream');
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          let evt: { type?: string; stage?: string; url?: string; modelLabel?: string; message?: string; thread_id?: string };
+          try { evt = JSON.parse(line); } catch { continue; }
+          if (evt.type === 'fan_model' && evt.stage) setStage(evt.stage);
+          else if (evt.type === 'clip' && evt.url) { setClips((c) => [...c, { url: evt.url!, modelLabel: evt.modelLabel ?? '' }]); setView('clips'); }
+          else if (evt.type === 'gen_error' && evt.message) toastManager.info(evt.message);
+          // A render from a blank workspace is the project's first act: adopt the thread the route
+          // created so the grid, the chat and the next render all land in the same place.
+          else if (evt.type === 'done' && evt.thread_id && !threadId) {
+            useChatTurnsStore.setState({ threadId: evt.thread_id });
+            try { window.localStorage.setItem(THREAD_STORAGE_KEY, evt.thread_id); } catch { /* private mode */ }
+          }
+        }
+      }
+    } catch (err) {
+      toastManager.info(err instanceof Error ? err.message : 'The render could not start.');
+    } finally {
+      clearInterval(ticker);
+      setRendering(false);
+      setStage('');
+    }
+  }
+
+  // ── The canvas ────────────────────────────────────────────────────────────────────────────────
+  const [view, setView] = useState<'clips' | 'shot'>('shot');
+  useEffect(() => {
+    try {
+      const v = window.localStorage.getItem(VIEW_KEY);
+      if (v === 'clips' || v === 'shot') setView(v);
+    } catch { /* private mode */ }
+  }, []);
+  const chooseView = (v: 'clips' | 'shot') => {
+    setView(v);
+    try { window.localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ }
+  };
+
   const [projectClips, setProjectClips] = useState<StageImage[]>([]);
-  const [clipsBump, setClipsBump] = useState(0);
   const clipPrompts = useRef<Map<string, string>>(new Map());
-  /** Save = promote the clip to a first-class asset (retention: saved), the same act as the Image grid. */
+  useEffect(() => {
+    if (!threadId) { setProjectClips([]); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/sequences/clips?thread_id=${encodeURIComponent(threadId)}`);
+        if (!res.ok) return;
+        const data = (await res.json()) as { clips?: { assetId: string; url: string; modelLabel?: string; createdAt?: number; prompt?: string }[] };
+        if (cancelled) return;
+        const sorted = [...(data.clips ?? [])].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+        clipPrompts.current = new Map(sorted.map((c) => [c.assetId, c.prompt ?? '']));
+        setProjectClips(sorted.map((c, i) => ({ url: c.url, modelLabel: c.modelLabel ?? 'Clip', index: i, turnId: c.assetId, assetId: c.assetId })));
+      } catch { /* the grid simply stays as it was */ }
+    })();
+    return () => { cancelled = true; };
+  }, [threadId, clips.length]);
+
+  /** Save = promote the clip to a first-class asset, the same act as the Image grid. */
   const saveClip = useCallback(
     async (img: StageImage): Promise<boolean> => {
       try {
@@ -167,42 +389,18 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     },
     [threadId],
   );
-  const setVideoModelId = useChatTurnsStore((st) => st.setVideoModelId);
-  const modelId = storedModelId ?? runnable[0]?.id ?? '';
-  /**
-   * Models that render the SAME shot alongside the primary. The primary drives the builder — its
-   * frame slots, its duration cap — and these each get the shot as their dialect allows. Comparing
-   * models is a one-click decision here, not a script: three renders and the choice is made.
-   */
-  const [alsoIds, setAlsoIds] = useState<string[]>([]);
-  const setModelId = setVideoModelId;
-  useEffect(() => {
-    // Seed the shared target on first mount, so the agent plans for the model the chips are showing
-    // rather than choosing its own before the user has touched anything.
-    if (!storedModelId && runnable[0]) setVideoModelId(runnable[0].id);
-  }, [storedModelId, runnable, setVideoModelId]);
 
-  /**
-   * THE DECONSTRUCTION LANDS HERE. You describe the shot to the agent; it returns the target model's
-   * formula filled in, plus the specs it chose. Those become the Scene builder's contents — which is
-   * the whole point of having a specialist, and was previously computed and thrown away.
-   *
-   * It fills, it does not overwrite: once you have edited the scene yourself, a later plan does not
-   * wipe your words.
-   */
-  const [touched, setTouched] = useState(false);
+  const isSequence = !!plan?.beats && plan.beats.length >= 2;
 
-  /** Panel chrome. Persisted so a layout you set survives a reload, like the image workspace's. */
+  // ── Panel chrome ──────────────────────────────────────────────────────────────────────────────
   const [builderOpen, setBuilderOpen] = useState(true);
   const [agentOpen, setAgentOpen] = useState(true);
-  const [builderW, setBuilderW] = useState(460);
+  const [builderW, setBuilderW] = useState(420);
   const [agentW, setAgentW] = useState(360);
   const drag = useRef<{ x: number; w: number; set: (w: number) => void; min: number; max: number } | null>(null);
-
   const onMove = useCallback((e: MouseEvent) => {
     const d = drag.current;
     if (!d) return;
-    // Both panels sit to the RIGHT of the storyboard, so dragging left widens them.
     d.set(Math.max(d.min, Math.min(d.max, d.w + (d.x - e.clientX))));
   }, []);
   const onUp = useCallback(() => {
@@ -223,186 +421,44 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     },
     [onMove, onUp],
   );
-  useEffect(() => {
-    if (!plan || touched) return;
-    const assembled = (plan.parts ?? [])
-      .map((p) => (planValues?.[p.id] ?? p.value ?? '').trim())
-      .filter(Boolean)
-      .join('. ');
-    if (assembled) setScene(assembled);
-    if (plan.shot?.durationSec) setDuration((d) => plan.shot!.durationSec ?? d);
-    if (typeof plan.shot?.audio === 'boolean') setAudio(plan.shot.audio);
-  }, [plan, planValues, touched]);
-  const model = runnable.find((m) => m.id === modelId) ?? runnable[0];
-  const framePlan = useMemo(() => (model ? planFrames(model) : null), [model]);
-  const [frames, setFrames] = useState<ShotFrame[]>([]);
-  // What the user pinned in the agent box (`@plate at 0:04`) comes back on the plan — put it on the
-  // cards, so the builder shows the same shot the agent planned. Only when the cards are empty: a
-  // card the user has already set here is theirs.
-  useEffect(() => {
-    const sh = plan?.shot;
-    if (!sh || frames.length > 0) return;
-    const next: ShotFrame[] = [];
-    if (sh.startFrame) next.push({ id: 'agent-start', slot: 'start', url: sh.startFrame, atSec: 0 });
-    for (const [i, k] of (sh.keyframes ?? []).entries()) next.push({ id: `agent-key-${i}`, slot: 'key', url: k.url, atSec: k.atSec });
-    if (sh.endFrame) next.push({ id: 'agent-end', slot: 'end', url: sh.endFrame });
-    for (const [i, r] of (sh.references ?? []).entries()) next.push({ id: `agent-ref-${i}`, slot: 'reference', url: r });
-    if (next.length > 0) setFrames(next);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plan?.shot?.startFrame, plan?.shot?.endFrame, plan?.shot?.keyframes, plan?.shot?.references]);
-  /** The chosen model's real ceiling — the slider cannot ask for a clip it will not make. */
-  const alsoModels = useMemo(() => runnable.filter((m) => alsoIds.includes(m.id) && m.id !== model?.id), [runnable, alsoIds, model?.id]);
-  // The shortest cap among everyone rendering — a 20s shot sent to a 15s model is a silent clamp.
-  const maxDuration = Math.min(model?.video?.maxDurationSec ?? 15, ...alsoModels.map((m) => m.video?.maxDurationSec ?? 15));
-
-  /**
-   * Generate synced audio with the picture. Defaults ON for models that make sound, because that is
-   * what "video" means to a person — a silent clip is a surprise, not a default. It was not sent AT
-   * ALL before this, so every render came back mute no matter what the brief asked for.
-   */
-  const [audio, setAudio] = useState(true);
-  const [rendering, setRendering] = useState(false);
-  const [stage, setStage] = useState('');
-  const [elapsed, setElapsed] = useState(0);
-  const [clips, setClips] = useState<{ url: string; modelLabel: string }[]>([]);
-
-  /**
-   * Render this shot for real. The camera chips join the prompt because they ARE prompt language on
-   * every model here (none takes a camera parameter), and the pinned frames become the seam's
-   * startFrame / endFrame / references. Progress is surfaced on the button itself: a 75-120s render
-   * with a silent button is indistinguishable from a broken one.
-   */
-  async function renderClip() {
-    if (!scene.trim() || !model) return;
-    setRendering(true);
-    setStage('Sending…');
-    setElapsed(0);
-    const t0 = Date.now();
-    const ticker = setInterval(() => setElapsed(Math.round((Date.now() - t0) / 1000)), 1000);
-    const camera = [...moves];
-    const prompt = camera.length > 0 ? `${scene.trim()} Camera: ${camera.join(', ')}.` : scene.trim();
-    const { framesToRequest } = await import('../../lib/engine/shot-frames');
-
-    try {
-      const res = await fetch('/api/video-agent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt,
-          render_prompt: prompt,
-          // The open thread, so the clip files under THIS project. Without it the route mints a
-          // fresh thread per render and the sequence strip — which reads by thread — never sees
-          // what was just paid for.
-          thread_id: threadId ?? undefined,
-          shot: {
-            durationSec: duration,
-            models: [model.id, ...alsoModels.map((m) => m.id)],
-            fanModels: 1 + alsoModels.length,
-            perModel: 1,
-            audio: audio && !!model.video?.nativeAudio,
-            ...framesToRequest(frames),
-          },
-        }),
-      });
-      if (!res.body) throw new Error('no stream');
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          let evt: { type?: string; stage?: string; url?: string; modelLabel?: string; message?: string; thread_id?: string };
-          try {
-            evt = JSON.parse(line);
-          } catch {
-            continue;
-          }
-          if (evt.type === 'fan_model' && evt.stage) setStage(evt.stage);
-          else if (evt.type === 'clip' && evt.url) setClips((c) => [...c, { url: evt.url!, modelLabel: evt.modelLabel ?? '' }]);
-          else if (evt.type === 'gen_error' && evt.message) toastManager.info(evt.message);
-          // A render from a blank workspace is the project's first act: adopt the thread the route
-          // created so the strip, the chat and the next render all land in the same place.
-          else if (evt.type === 'done' && evt.thread_id && !threadId) {
-            useChatTurnsStore.setState({ threadId: evt.thread_id });
-            try { window.localStorage.setItem(THREAD_STORAGE_KEY, evt.thread_id); } catch { /* private mode */ }
-          }
-        }
-      }
-    } catch (err) {
-      toastManager.info(err instanceof Error ? err.message : 'The render could not start.');
-    } finally {
-      clearInterval(ticker);
-      setRendering(false);
-      setStage('');
-    }
-  }
-  useEffect(() => {
-    if (!threadId) { setProjectClips([]); return; }
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(`/api/sequences/clips?thread_id=${encodeURIComponent(threadId)}`);
-        if (!res.ok) return;
-        const data = (await res.json()) as { clips?: { assetId: string; url: string; modelLabel?: string; createdAt?: number; prompt?: string }[] };
-        if (cancelled) return;
-        // Newest first — the grid reads top-down and the last render is what you came to see.
-        const sorted = [...(data.clips ?? [])].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
-        clipPrompts.current = new Map(sorted.map((c) => [c.assetId, c.prompt ?? '']));
-        setProjectClips(sorted.map((c, i) => ({ url: c.url, modelLabel: c.modelLabel ?? 'Clip', index: i, turnId: c.assetId, assetId: c.assetId })));
-      } catch {
-        /* the grid simply stays as it was */
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [threadId, clips.length, clipsBump]);
-
-  const shots = plan?.beats && plan.beats.length >= 2 ? plan.beats : null;
-
-  const [moves, setMoves] = useState<Set<string>>(new Set());
-  const [duration, setDuration] = useState(6);
-
-  const toggleMove = (m: string) =>
-    setMoves((prev) => {
-      const next = new Set(prev);
-      if (next.has(m)) next.delete(m);
-      else next.add(m);
-      return next;
-    });
+  useEffect(() => () => onUp(), [onUp]);
 
   return (
     <div className="pxv">
       <style>{CSS}</style>
+      <input ref={refFileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addReferences(e.target.files); e.target.value = ''; }} />
 
-      {/* THE CENTER — the shot plan while there is one, the project's clips otherwise. */}
+      {/* THE CANVAS */}
       <div className="pxv-board">
         <div className="pxv-board-head">
-          <span className="pxv-label">{shots ? 'Shots' : 'Clips'}</span>
-          {!shots && projectClips.length > 0 ? <span className="pxv-why">{projectClips.length} in this project</span> : null}
+          <span className="pxv-label">{view === 'shot' ? 'Shot' : 'Clips'}</span>
+          {view === 'clips' && projectClips.length > 0 ? <span className="pxv-why">{projectClips.length} in this project</span> : null}
+          <span style={{ flex: 1 }} />
+          <div className="pxv-views" role="tablist" aria-label="Canvas view">
+            <button type="button" className="pxv-view" role="tab" aria-selected={view === 'shot'} data-on={view === 'shot' ? 'true' : 'false'} onClick={() => chooseView('shot')}>
+              <Icon name="sparkles" size={12} /> Shot
+            </button>
+            <button type="button" className="pxv-view" role="tab" aria-selected={view === 'clips'} data-on={view === 'clips' ? 'true' : 'false'} onClick={() => chooseView('clips')}>
+              <Icon name="grid" size={12} /> Clips{projectClips.length ? ` · ${projectClips.length}` : ''}
+            </button>
+          </div>
         </div>
-        {shots ? (
+
+        {isSequence ? (
+          <div className="pxv-notice">
+            <Icon name="info" size={15} />
+            <span>This brief is a sequence of {plan!.beats!.length} shots — that belongs in Film. Video makes one clip at a time.</span>
+            <button type="button" className="pxv-chip" data-on="true" onClick={() => setActiveMedium('film')}>
+              Open in Film <Icon name="arrow-right" size={13} />
+            </button>
+          </div>
+        ) : null}
+
+        {view === 'shot' ? (
           <div className="pxv-board-scroll">
-            <div className="pxv-plan">
-              <ChainPanel
-                beats={shots}
-                modelId={model?.id ?? plan?.modelId ?? 'seedance-2.5'}
-                resolution={plan?.shot?.resolution}
-                aspectRatio={plan?.shot?.aspectRatio}
-                audio={audio && !!model?.video?.nativeAudio}
-                threadId={threadId ?? undefined}
-                // A pinned OPENING frame locks the first shot's composition — the whole sequence
-                // then inherits it through the bridging frames. Distinct from a guiding reference:
-                // the opening frame is literally the first frame, so a still showing the subject
-                // mid-action would make the sequence begin there.
-                startFrame={frames.find((f) => f.slot === 'start')?.url}
-                references={frames.filter((f) => f.slot === 'reference').map((f) => f.url)}
-                onJobStarted={() => setClipsBump((n) => n + 1)}
-              />
-            </div>
+            {framePlan ? (
+              <FrameTimeline plan={framePlan} frames={frames} durationSec={duration} onChange={setFrames} segments={segments} onSegmentsChange={setSegments} />
+            ) : null}
           </div>
         ) : (
           <div className="pxv-grid">
@@ -417,189 +473,146 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
         )}
       </div>
 
-      {/* SCENE BUILDER */}
+      {/* THE PANEL */}
       {builderOpen && (
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          title="Drag to resize"
-          onMouseDown={(e) => startResize(e, builderW, setBuilderW, 360, 760)}
-          className="pxs-resize shrink-0"
-        />
+        <div role="separator" aria-orientation="vertical" title="Drag to resize" onMouseDown={(e) => startResize(e, builderW, setBuilderW, 340, 640)} className="pxs-resize shrink-0" />
       )}
       {!builderOpen && (
-        <button type="button" className="pxs-agent-tab shrink-0" onClick={() => setBuilderOpen(true)} title="Open the Scene builder">
+        <button type="button" className="pxs-agent-tab shrink-0" onClick={() => setBuilderOpen(true)} title="Open the shot panel">
           <Icon name="sparkles" size={16} />
         </button>
       )}
       <div className="pxv-builder" style={{ width: builderW, display: builderOpen ? 'flex' : 'none' }}>
         <div className="pxs-agent-head">
-          <span className="pxs-agent-title"><Icon name="sparkles" size={15} /> Scene builder</span>
-          <button type="button" onClick={() => setBuilderOpen(false)} title="Collapse the Scene builder">
+          <span className="pxs-agent-title"><Icon name="sparkles" size={15} /> Shot</span>
+          <button type="button" onClick={() => setBuilderOpen(false)} title="Collapse">
             <Icon name="x" size={15} />
           </button>
         </div>
         <div className="pxv-builder-scroll">
-          {/* THE MODEL LEADS. It decides everything under it — the duration cap, whether sound
-              exists, which frame slots the shot has — so it is chosen first and never below the fold. */}
-          {runnable.length > 1 && (
-            <div className="pxv-card">
-              <div className="pxv-card-label">Model</div>
-              <div className="pxv-chips">
-                {runnable.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className="pxv-chip"
-                    data-on={m.id === model?.id ? 'true' : 'false'}
-                    onClick={() => {
-                      setModelId(m.id);
-                      const cap = m.video?.maxDurationSec ?? 15;
-                      setDuration((d) => Math.min(d, cap));
-                    }}
-                    title={`${m.video?.maxDurationSec ?? '?'}s max · ${m.video?.nativeAudio ? 'synced audio' : 'no audio'}`}
-                  >
-                    {m.label.split('(')[0].trim()}
-                  </button>
-                ))}
-              </div>
-              {/* COMPARE. The same shot on more models, in the same render. Each extra model is
-                  another paid clip, so the row says how many are going out. */}
-              <div className="pxv-also">
-                <span className="pxv-also-label">Also render on</span>
-                {runnable
-                  .filter((m) => m.id !== model?.id)
-                  .map((m) => {
-                    const on = alsoIds.includes(m.id);
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        className="pxv-chip pxv-chip-sm"
-                        data-on={on ? 'true' : 'false'}
-                        onClick={() => setAlsoIds((ids) => (on ? ids.filter((x) => x !== m.id) : [...ids, m.id]))}
-                        title={on ? `Remove ${m.label} from this render` : `Render the same shot on ${m.label} too`}
-                      >
-                        <Icon name={on ? 'check' : 'plus'} size={11} /> {m.label.split('(')[0].trim()}
-                      </button>
-                    );
-                  })}
-                {alsoModels.length > 0 ? (
-                  <span className="pxv-also-note">
-                    {1 + alsoModels.length} clips per render · frames and length follow {model?.label.split('(')[0].trim()}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          )}
-
+          {/* MODEL — leads, because it decides everything under it. Audio is its last line. */}
           <div className="pxv-card">
-            <div className="pxv-card-label">Scene</div>
-            <textarea
-              className="pxv-textarea"
-              value={scene}
-              onChange={(e) => {
-                setTouched(true);
-                setScene(e.target.value);
-              }}
-              placeholder="Two explorers cross a foreign plain, chased from behind."
-            />
+            <div className="pxv-card-label">Model</div>
+            <div className="pxv-chips">
+              {runnable.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className="pxv-chip"
+                  data-on={m.id === model?.id ? 'true' : 'false'}
+                  onClick={() => {
+                    setVideoModelId(m.id);
+                    const cap = m.video?.maxDurationSec ?? 15;
+                    setDuration((d) => Math.min(d, cap));
+                  }}
+                  title={`${m.video?.maxDurationSec ?? '?'}s max · ${m.video?.nativeAudio ? 'synced audio' : 'no audio'}`}
+                >
+                  {m.label.split('(')[0].trim()}
+                </button>
+              ))}
+            </div>
+            <div className="pxv-audio">
+              <button
+                type="button"
+                className="pxv-switch"
+                role="switch"
+                aria-checked={audio && !!model?.video?.nativeAudio}
+                data-on={audio && !!model?.video?.nativeAudio ? 'true' : 'false'}
+                disabled={!model?.video?.nativeAudio}
+                onClick={() => setAudio((a) => !a)}
+                aria-label="Audio"
+              />
+              <span>Audio</span>
+              {!model?.video?.nativeAudio ? <span className="pxv-why">{model?.label.split('(')[0].trim()} renders picture only</span> : null}
+            </div>
           </div>
 
-
+          {/* DURATION */}
           <div className="pxv-card">
-            <div className="pxv-card-label">Duration</div>
+            <div className="pxv-card-label">Duration <span className="pxv-card-hint">up to {maxDuration}s on this model</span></div>
             <div className="pxv-dur">
               <span className="pxv-dur-val">{duration}s</span>
               <div className="pxv-dur-bar">
                 <div className="pxv-dur-track">
                   <div className="pxv-dur-fill" style={{ width: `${((duration - 2) / Math.max(1, maxDuration - 2)) * 100}%` }} />
                 </div>
-                <input
-                  className="pxv-dur-range"
-                  type="range"
-                  min={2}
-                  max={maxDuration}
-                  value={duration}
-                  aria-label="Clip duration in seconds"
-                  onChange={(e) => setDuration(Number(e.target.value))}
-                />
+                <input className="pxv-dur-range" type="range" min={2} max={maxDuration} value={duration} aria-label="Clip duration in seconds" onChange={(e) => setDuration(Number(e.target.value))} />
               </div>
             </div>
           </div>
 
+          {/* PROMPT — written by the agent from the brief; yours to edit. */}
           <div className="pxv-card">
-            <div className="pxv-card-label">Sound</div>
-            <div className="pxv-chips">
-              <button
-                type="button"
-                className="pxv-chip"
-                data-on={audio && !!model?.video?.nativeAudio ? 'true' : 'false'}
-                disabled={!model?.video?.nativeAudio}
-                onClick={() => setAudio((a) => !a)}
-                title={
-                  model?.video?.nativeAudio
-                    ? 'Generate engine, ambience and effects in the same pass as the picture'
-                    : `${model?.label ?? 'This model'} renders picture only`
-                }
-              >
-                <Icon name={audio && model?.video?.nativeAudio ? 'check' : 'plus'} size={13} /> Synced audio
-              </button>
-            </div>
-            {!model?.video?.nativeAudio && (
-              <div className="pxv-why">{model?.label} renders picture only — pick a model with audio for sound.</div>
-            )}
+            <div className="pxv-card-label">Prompt <span className="pxv-card-hint">{plan && !touched ? 'written by the agent' : 'the shot in words'}</span></div>
+            <textarea
+              className="pxv-textarea"
+              value={scene}
+              onChange={(e) => { setScene(e.target.value); setTouched(true); }}
+              placeholder="Describe the shot to the agent and it writes this — or write it yourself."
+            />
           </div>
 
-          {framePlan && (
-            <div className="pxv-card">
-              <FrameTimeline
-                plan={framePlan}
-                frames={frames}
-                durationSec={duration}
-                onChange={setFrames}
-              />
-            </div>
-          )}
-
+          {/* REFERENCES — the images that hold across the WHOLE shot, each with what it is for. */}
           <div className="pxv-card">
-            <div className="pxv-card-label">Camera &amp; motion</div>
+            <div className="pxv-card-label">References <span className="pxv-card-hint">{references.length}/{refOffer?.capacity ?? 0}</span></div>
+            <div className="pxv-refs">
+              {references.map((r, i) => (
+                <div className="pxv-ref" key={r.id ?? i}>
+                  <div className="pxv-ref-img">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={r.url} alt={`reference ${i + 1}`} />
+                    <button type="button" className="pxv-ref-x" aria-label="Remove reference" onClick={() => setFrames((prev) => prev.filter((f) => f !== r))}>
+                      <Icon name="x" size={11} />
+                    </button>
+                  </div>
+                  <select value={refRoles[r.id ?? ''] ?? ''} onChange={(e) => setRefRoles((m) => ({ ...m, [r.id ?? '']: e.target.value }))} aria-label={`What reference ${i + 1} is for`}>
+                    <option value="">What is it for?</option>
+                    {REF_ROLES.map((role) => <option key={role.id} value={role.id}>{role.label}</option>)}
+                  </select>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="pxv-ref-add"
+                disabled={!refOffer || references.length >= refOffer.capacity}
+                title={!refOffer || refOffer.capacity === 0 ? refOffer?.unavailable ?? 'No references on this model' : refOffer.hint}
+                onClick={() => refFileRef.current?.click()}
+              >
+                <Icon name="plus" size={16} />
+                <span>Add</span>
+              </button>
+            </div>
+            <div className="pxv-why">
+              {!refOffer || refOffer.capacity === 0
+                ? refOffer?.unavailable ?? 'This model takes no reference images.'
+                : 'A character, a style, a scene, an object — held across the whole shot. Pin an image to a second on the canvas instead.'}
+            </div>
+          </div>
+
+          {/* CAMERA — framing. How it MOVES is per segment, on the canvas. */}
+          <div className="pxv-card">
+            <div className="pxv-card-label">Camera <span className="pxv-card-hint">framing · moves are on the canvas</span></div>
             <div className="pxv-chips">
-              {CAMERA_MOVES.map((m) => (
-                <button key={m} type="button" className="pxv-chip" data-on={moves.has(m) ? 'true' : 'false'} onClick={() => toggleMove(m)}>
-                  <Icon name={moves.has(m) ? 'check' : 'plus'} size={13} /> {m}
+              {FRAMINGS.map((f) => (
+                <button key={f} type="button" className="pxv-chip" data-on={framing === f ? 'true' : 'false'} onClick={() => setFraming((cur) => (cur === f ? '' : f))}>
+                  {f}
                 </button>
               ))}
             </div>
+            <input className="pxv-input" value={framingText} onChange={(e) => setFramingText(e.target.value)} placeholder="Lens, height, distance — anything else about where the camera is" />
           </div>
-
         </div>
 
-        <button
-          type="button"
-          className="pxv-render"
-          disabled={rendering || !scene.trim()}
-          onClick={() => void renderClip()}
-        >
+        <button type="button" className="pxv-render" disabled={rendering || !scene.trim()} onClick={() => void renderClip()}>
           <Icon name="sparkles" size={16} /> {rendering ? `${stage || 'Rendering'} · ${elapsed}s` : 'Render clip'}
         </button>
       </div>
 
-      {/* AGENT — the same conversation + composer as Image. */}
-      <div role="separator" aria-orientation="vertical" className="pxs-resize shrink-0" />
+      {/* AGENT — the same conversation + composer as everywhere else. */}
       {agentOpen ? (
         <>
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            title="Drag to resize"
-            onMouseDown={(e) => startResize(e, agentW, setAgentW, 300, 640)}
-            className="pxs-resize shrink-0"
-          />
-          <aside
-            className="shrink-0 flex flex-col min-h-0"
-            style={{ width: agentW, borderLeft: '1px solid var(--a2ui-border-subtle)', background: 'var(--a2ui-bg-app)' }}
-          >
+          <div role="separator" aria-orientation="vertical" title="Drag to resize" onMouseDown={(e) => startResize(e, agentW, setAgentW, 300, 640)} className="pxs-resize shrink-0" />
+          <aside className="shrink-0 flex flex-col min-h-0" style={{ width: agentW, borderLeft: '1px solid var(--a2ui-border-subtle)', background: 'var(--a2ui-bg-app)' }}>
             <div className="pxs-agent-head">
               <span className="pxs-agent-title"><Icon name="message-square" size={15} /> Agent</span>
               <button type="button" onClick={() => setAgentOpen(false)} title="Collapse the Agent">

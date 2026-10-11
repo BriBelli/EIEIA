@@ -135,6 +135,8 @@ export interface ChainPanelProps {
   /** An existing job to attach to (re-opening a chain already in flight). */
   jobId?: string;
   onJobStarted?: (jobId: string) => void;
+  /** A clip landed — called once per clip, in order, as the job reports it. */
+  onClip?: (clip: { assetId: string; url: string; index?: number }) => void;
 }
 
 /** Worst-case price for the whole chain, from the same per-second figures the server prices with. */
@@ -156,8 +158,11 @@ export function ChainPanel({
   references,
   threadId,
   jobId: existingJobId,
-  onJobStarted,
-}: ChainPanelProps) {
+  onJobStarted, onClip }: ChainPanelProps) {
+  const announced = useRef<Set<string>>(new Set());
+  // The latest callback, read inside the poll — a re-render must not restart the poll.
+  const onClipRef = useRef(onClip);
+  onClipRef.current = onClip;
   const [jobId, setJobId] = useState<string | undefined>(existingJobId);
   const [job, setJob] = useState<JobState | null>(null);
   const [starting, setStarting] = useState(false);
@@ -187,6 +192,10 @@ export function ChainPanel({
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const next = (await res.json()) as JobState;
         if (cancelled) return;
+        // Announce each NEW clip exactly once — the host (Film) drops it into the sequence.
+        for (const c of next.clips ?? []) {
+          if (!announced.current.has(c.assetId)) { announced.current.add(c.assetId); onClipRef.current?.(c); }
+        }
         setJob(next);
         if (next.status === 'running' || next.status === 'queued') {
           timer.current = setTimeout(tick, 3000);
