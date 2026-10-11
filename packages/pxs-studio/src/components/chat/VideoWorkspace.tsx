@@ -600,7 +600,15 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
 
           {/* DURATION */}
           <div className="pxv-card">
-            <div className="pxv-card-label">Duration <span className="pxv-card-hint">{anchors.length >= 2 ? 'each clip has its own length in the editor' : `up to ${maxDuration}s on this model`}</span></div>
+            <div className="pxv-card-label">Duration <span className="pxv-card-hint">{anchors.length >= 2 ? 'set per clip in the editor' : `up to ${maxDuration}s on this model`}</span></div>
+            {anchors.length >= 2 ? (
+              // Anchored: the length is the SUM of the clips, each set in the editor. A slider here
+              // would be a second control for the same number, pointing at nothing.
+              <div className="pxv-dur">
+                <span className="pxv-dur-val">{gaps.slice(0, anchors.length - 1).reduce((t, g) => t + g.durationSec, 0)}s</span>
+                <span className="pxv-why">{gaps.slice(0, anchors.length - 1).map((g) => `${g.durationSec}s`).join(' + ')} · {anchors.length - 1} {anchors.length - 1 === 1 ? 'clip' : 'clips'}</span>
+              </div>
+            ) : (
             <div className="pxv-dur">
               <span className="pxv-dur-val">{duration}s</span>
               <div className="pxv-dur-bar">
@@ -610,6 +618,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
                 <input className="pxv-dur-range" type="range" min={2} max={maxDuration} value={duration} aria-label="Clip duration in seconds" onChange={(e) => setDuration(Number(e.target.value))} />
               </div>
             </div>
+            )}
           </div>
 
           {/* PROMPT — written by the agent from the brief; yours to edit. */}
