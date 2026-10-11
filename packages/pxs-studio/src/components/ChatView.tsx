@@ -27,6 +27,7 @@ import { Composer, Icon, type ComposerAttachment } from './ui';
 import { MessageTurn } from './chat/MessageTurn';
 import { ImageStage, type StageImage } from './chat/ImageStage';
 import { VideoWorkspace } from './chat/VideoWorkspace';
+import { FilmWorkspace } from './film/FilmWorkspace';
 import { RenderConfig } from './chat/RenderConfig';
 import { toastManager } from './Toast';
 import { PromptGuidePanel } from './chat/PromptGuidePanel';
@@ -42,7 +43,7 @@ import { isModelAgentBlockingNow } from '../store/model-agent-store';
 /** The fresh-section greeting. Every section STARTS as the conversation, so an empty section must
  *  read as an invitation to talk — never a blank canvas. Same lockup as the splash (identical
  *  treatment), only the copy is section-aware: you've already told us the medium by being here. */
-const EMPTY_GREETING: Record<'chat' | 'image' | 'video', { title: string; subtitle: string }> = {
+const EMPTY_GREETING: Record<'chat' | 'image' | 'video' | 'film', { title: string; subtitle: string }> = {
   chat: { title: 'What are we making today?', subtitle: "Let's take your idea to the next level." },
   image: {
     title: 'What image are we making?',
@@ -51,6 +52,10 @@ const EMPTY_GREETING: Record<'chat' | 'image' | 'video', { title: string; subtit
   video: {
     title: 'What video are we making?',
     subtitle: 'Describe the shot, or bring a reference.',
+  },
+  film: {
+    title: 'What are we cutting together?',
+    subtitle: 'Clips in order, a transition between each. One file at the end.',
   },
 };
 
@@ -201,7 +206,7 @@ export default function ChatView({ initialPrompt }: Props) {
   // docks the agent conversation). Chat section = the conversation; Image/Video = that IDE. No inner
   // Chat/IDE pill — you switch workflows from the main nav, and can ship from any of them.
   const showIde = activeMedium !== 'chat';
-  const workspaceMedium: 'image' | 'video' = activeMedium === 'video' ? 'video' : 'image';
+  const workspaceMedium: 'image' | 'video' | 'film' = activeMedium === 'video' ? 'video' : activeMedium === 'film' ? 'film' : 'image';
 
   // Every generated image across the conversation, newest first — the workspace stage's content.
   const stageImages: StageImage[] = [...turns]
@@ -577,7 +582,10 @@ export default function ChatView({ initialPrompt }: Props) {
         }
       `}</style>
       {showIde ? (
-        workspaceMedium === 'video' ? (
+        workspaceMedium === 'film' ? (
+          /* FILM — the cut: clips in play order, a transition between each, one assembled file. */
+          <FilmWorkspace renderConversation={() => conversation(false)} />
+        ) : workspaceMedium === 'video' ? (
           /* VIDEO IDE — the storyboard + scene-builder scaffold (Agent reuses the same conversation). */
           /* The agent's plan has to LAND somewhere. Without the block, you write a detailed brief,
              the specialist plans the shot, and the Scene builder shows nothing — which reads exactly
@@ -601,7 +609,7 @@ export default function ChatView({ initialPrompt }: Props) {
               generating={generating}
               genPlan={genFan}
               fanTurnId={fanTurn?.id}
-              medium={workspaceMedium}
+              medium="image"
               contextLabel={activeFrame?.subject || activeFrame?.goal}
             />
           </div>

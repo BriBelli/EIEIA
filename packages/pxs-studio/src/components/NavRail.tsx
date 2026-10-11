@@ -38,7 +38,7 @@ function PixcelMark({ size = 22 }: { size?: number }) {
   );
 }
 
-type IconName = "chat" | "image" | "video" | "projects" | "assets";
+type IconName = "chat" | "image" | "video" | "film" | "projects" | "assets";
 
 const PATHS: Record<IconName, string[]> = {
   chat: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"],
@@ -48,6 +48,11 @@ const PATHS: Record<IconName, string[]> = {
     "m21 15-5-5L5 21",
   ],
   video: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "m10 8 6 4-6 4z"],
+  // Lucide `film` — the Film section: clips in play order, transitions, one assembled file.
+  film: [
+    "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+    "M7 3v18", "M3 7.5h4", "M3 12h18", "M3 16.5h4", "M17 3v18", "M17 7.5h4", "M17 16.5h4",
+  ],
   assets: [
     "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
     "M8.5 11a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z",
@@ -93,6 +98,7 @@ const SECTIONS_TOP: NavItem[] = [
   { id: "chat", label: "Chat", icon: "chat" },
   { id: "image", label: "Image", icon: "image" },
   { id: "video", label: "Video", icon: "video" },
+  { id: "film", label: "Film", icon: "film" },
 ];
 /* BOTTOM group — Projects + Assets, grouped with the avatar at the foot of the rail. */
 const SECTIONS_BOTTOM: NavItem[] = [

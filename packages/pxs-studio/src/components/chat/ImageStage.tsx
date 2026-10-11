@@ -669,7 +669,7 @@ export function ImageStage({ images, generating, genPlan, fanTurnId, medium, con
 }
 
 /** Full-screen artifact viewer — browse the project's images large, prev/next (arrows or ←/→). */
-function StageViewer({
+export function StageViewer({
   images,
   index,
   onIndex,

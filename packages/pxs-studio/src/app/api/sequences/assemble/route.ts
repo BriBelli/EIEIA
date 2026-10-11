@@ -25,10 +25,18 @@ const newId = (p: string) => `${p}-${Date.now()}-${Math.random().toString(36).sl
 export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as {
     clipAssetIds?: string[];
+    /**
+     * The transition OUT of each clip, by position (index i = between clip i and i+1). Free text.
+     * Today the assembler cuts straight and records the instruction on the scene — a crossfade /
+     * styled transition is the next step and must not silently change what "Assemble" does until
+     * it exists. Recorded honestly, not pretended.
+     */
+    transitions?: (string | undefined)[];
     title?: string;
     thread_id?: string;
     user_id?: string;
   };
+  const transitions = (body.transitions ?? []).map((t) => (typeof t === 'string' ? t.trim() : ''));
   const ids = (body.clipAssetIds ?? []).filter((x): x is string => typeof x === 'string' && x.length > 0);
   const userId = (body.user_id ?? '').trim() || DEV_USER_ID;
 
@@ -98,7 +106,14 @@ export async function POST(req: Request) {
       // The clips it was cut from — the lineage that makes a re-cut possible without re-rendering.
       reference_asset_ids: ids,
       title: (body.title ?? '').trim() || undefined,
-      prompt: clips.map((c) => c.prompt).filter(Boolean).join(' → ') || undefined,
+      prompt:
+        clips
+          .map((c, i) => {
+            const t = transitions[i];
+            return [c.prompt, t && i < clips.length - 1 ? `[transition: ${t}]` : ''].filter(Boolean).join(' ');
+          })
+          .filter(Boolean)
+          .join(' → ') || undefined,
     };
     await db.put(asset);
     await promoteThreadForAsset(db, threadId, now).catch(() => {});

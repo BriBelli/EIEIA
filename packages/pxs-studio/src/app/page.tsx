@@ -173,7 +173,7 @@ export default function Home() {
     try {
       const raw = window.localStorage.getItem(SHELL_STATE_KEY);
       if (raw) {
-        const saved = JSON.parse(raw) as { stage?: Stage; medium?: 'chat' | 'image' | 'video' };
+        const saved = JSON.parse(raw) as { stage?: Stage; medium?: 'chat' | 'image' | 'video' | 'film' };
         if (saved.stage === 'chat') {
           setStage('chat');
           if (saved.medium) setActiveMedium(saved.medium);
@@ -261,7 +261,7 @@ export default function Home() {
     // Also fixes the splash off-by-one — medium + transition happen in ONE click.
     if (id === 'assets') { if (stage === 'splash') transitionTo('chat'); setProjectsOpen(false); setAssetsOpen(true); return; }
     setAssetsOpen(false);
-    const medium = id === 'image' || id === 'video' ? id : 'chat';
+    const medium = id === 'image' || id === 'video' || id === 'film' ? id : 'chat';
     // Switch the CURRENT PROJECT'S VIEW to this section (Chat = conversation, Image/Video = that
     // IDE). Keep the project state — do NOT drop the frame; that's what was forcing everything back
     // to Chat. If there's no project, the section shows its fresh/empty state.

@@ -40,7 +40,8 @@ export type RecordCategory =
   | 'model_refresh'
   | 'model_card'
   | 'model_doctrine'
-  | 'job';
+  | 'job'
+  | 'sequence';
 
 /** Fields carried by EVERY record, regardless of category. Timestamps are ms epoch. */
 export interface BaseRecord {
@@ -409,4 +410,29 @@ export interface Job extends BaseRecord {
   control?: 'cancel';
   thread_id?: string;
   interaction_id?: string;
+}
+
+/**
+ * A SEQUENCE — the Film section's cut: clips in play order, with a transition between each pair.
+ *
+ * One per project (id = `sequence-<thread_id>`). It is the user's editing decisions, so it is a
+ * record and not component state: a cut that vanishes on refresh is work lost, and the clips it
+ * points at are the project's assets — the sequence is the one thing that says what they are FOR.
+ * Nothing here re-renders anything; assembling reads it.
+ */
+export interface Sequence extends BaseRecord {
+  category: 'sequence';
+  thread_id: string;
+  items: SequenceItem[];
+  title?: string;
+}
+
+export interface SequenceItem {
+  /** The clip (a video asset id). */
+  clipAssetId: string;
+  /**
+   * How this clip hands to the NEXT one — empty means a straight cut. Free text, because it is an
+   * instruction to the assembler ("dissolve 0.5s", "the flame carries over"), not a menu.
+   */
+  transition?: string;
 }

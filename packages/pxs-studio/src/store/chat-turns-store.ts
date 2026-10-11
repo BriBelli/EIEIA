@@ -319,7 +319,7 @@ interface ChatTurnsState {
   threadTitle: string | null;
   /** The active workflow medium — flips to 'image'/'video' when the Operator TRANSFERS,
    *  driving the left-nav highlight (and, in Slice 2, the Image IDE surface). */
-  activeMedium: 'chat' | 'image' | 'video';
+  activeMedium: 'chat' | 'image' | 'video' | 'film';
   /** The active workflow's Epistemic Frame — captured on transfer. While set + in a workspace,
    *  follow-up turns go STRAIGHT to the Image agent (Option A), not back through the Operator. */
   activeFrame: { goal: string; subject?: string; medium: 'image' | 'video' } | null;
@@ -391,7 +391,7 @@ interface ChatTurnsState {
   /** Clear the whole conversation (turns + thread id + stored key). */
   reset: () => void;
   /** Switch the active workflow medium (drives the nav + the surface layout). */
-  setActiveMedium: (medium: 'chat' | 'image' | 'video') => void;
+  setActiveMedium: (medium: 'chat' | 'image' | 'video' | 'film') => void;
   /** Set the shared Chat/IDE lens (see `viewMode`). Called by the pill AND by the agent transfer. */
   setViewMode: (mode: 'chat' | 'ide') => void;
   /** Update the fan-out config (the picker/composer). Partial merge. */
@@ -403,7 +403,7 @@ interface ChatTurnsState {
    *  do you want to do?"), while KEEPING the project state (turns + thread). Nav is "same project,
    *  back to the operator HERE" — it is NOT a reset, and it is NOT resuming a workspace mid-flight.
    *  A TRANSFER is the opposite move: it carries intent forward in flight (sets the frame). */
-  enterSection: (medium: 'chat' | 'image' | 'video') => void;
+  enterSection: (medium: 'chat' | 'image' | 'video' | 'film') => void;
 }
 
 export const useChatTurnsStore = create<ChatTurnsState>((set, get) => {
