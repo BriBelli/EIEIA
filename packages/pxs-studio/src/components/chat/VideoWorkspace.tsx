@@ -3,14 +3,17 @@
 /* ─────────────────────────────────────────────────────────────────────────────
  * VideoWorkspace — the Video section's IDE lens (the mock's three-panel video screen).
  *
- * Left = STORYBOARD (stacked 16/9 shot frames + ↓ connectors + dashed "Add shot").
- * Center = SCENE BUILDER (Scene textarea, Camera & motion chips, Duration mono + gradient bar)
- *          with a floating "Render clip" button.
+ * Center = THE WORK. While the agent has proposed shots (or a chain is rendering) the center is the
+ *          shot plan with live per-shot progress and each clip inline as it lands — the thing you
+ *          wait a minute for should be the thing you are looking at. Otherwise it is a grid of the
+ *          project's clips, the same results grid the Image section uses (a clip is a result).
+ * Right-of-center = SCENE BUILDER (Model, Scene, Duration, Sound, Shot cards, Camera) with a
+ *          floating "Render clip" button.
  * Right = AGENT (the same conversation + composer as Image — passed in as `renderConversation`).
  *
- * SCOPE (per the handoff): this is the VISUAL scaffold only. Real clip generation, the two-way
- * A2UI binding, and the Storyboard→Film timeline are roadmap — deliberately not wired here. It reuses
- * ChatView's injected panel chrome (.pxs-agent-head / .pxs-resize), so it must render inside ChatView.
+ * The sequence — clips in play order, transitions, assemble — is NOT here. It is the Film section
+ * (docs/pr-plan/VIDEO-SURFACE.md); there is no room for it as a panel and it is a different job.
+ * Reuses ChatView's injected panel chrome (.pxs-agent-head / .pxs-resize), so it renders inside ChatView.
  * ───────────────────────────────────────────────────────────────────────────── */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -18,7 +21,7 @@ import { Icon } from '../ui';
 import { toastManager } from '../Toast';
 import { FrameTimeline } from './FrameTimeline';
 import { ChainPanel } from './ChainPanel';
-import { SequenceStrip } from './SequenceStrip';
+import { ImageStage, type StageImage } from './ImageStage';
 import { planFrames, type ShotFrame } from '../../lib/engine/shot-frames';
 // Registry DATA only. video-model-agent reaches the DB (and so the sqlite adapter), which a client
 // component must never pull into the bundle — MEDIA_MODELS is pure and is all the timeline needs.
@@ -30,23 +33,16 @@ const CAMERA_MOVES = ['rear tracking', 'handheld', 'slow push-in', 'drone pull-b
 const CSS = `
 .pxv { position: relative; flex: 1; display: flex; min-width: 0; }
 
-/* ── STORYBOARD (left) ── */
+/* ── THE CENTER ── */
 .pxv-board { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--a2ui-bg-app); }
-.pxv-board-head { display: flex; align-items: center; padding: var(--a2ui-space-5) var(--a2ui-space-6) var(--a2ui-space-2); }
+.pxv-board-head { display: flex; align-items: center; gap: var(--a2ui-space-3); padding: var(--a2ui-space-5) var(--a2ui-space-6) var(--a2ui-space-2); }
 .pxv-label { font-size: var(--a2ui-text-xs); font-weight: var(--a2ui-font-semibold); text-transform: uppercase;
   letter-spacing: 0.05em; color: var(--a2ui-text-tertiary); }
 .pxv-board-scroll { flex: 1; overflow-y: auto; padding: var(--a2ui-space-3) var(--a2ui-space-6) var(--a2ui-space-8); }
-.pxv-shot { position: relative; border-radius: var(--a2ui-radius-lg); aspect-ratio: 16 / 9; overflow: hidden;
-  box-shadow: 0 0 0 1px var(--pxs-border-subtle); display: flex; align-items: flex-end; padding: var(--a2ui-space-3); }
-.pxv-shot[data-wash="a"] { background: radial-gradient(120% 130% at 26% 20%, var(--px-tint-coral), var(--a2ui-bg-tertiary) 68%); }
-.pxv-shot[data-wash="b"] { background: radial-gradient(120% 130% at 74% 24%, var(--px-tint-violet), var(--a2ui-bg-tertiary) 68%); }
-.pxv-shot-label { font-size: var(--a2ui-text-sm); color: var(--a2ui-text-secondary); }
-.pxv-connect { display: flex; align-items: center; justify-content: center; height: 30px; color: var(--a2ui-text-tertiary); }
-.pxv-add { width: 100%; border: 1px dashed var(--a2ui-border-default); border-radius: var(--a2ui-radius-lg);
-  aspect-ratio: 16 / 4; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer;
-  background: none; color: var(--a2ui-text-tertiary); font-family: var(--a2ui-font-family); font-size: var(--a2ui-text-sm);
-  transition: color var(--a2ui-transition-fast), border-color var(--a2ui-transition-fast); }
-.pxv-add:hover { color: var(--a2ui-text-primary); border-color: var(--a2ui-accent); }
+/* The shot plan gets the width a plan needs to be read, not a sidebar's. */
+.pxv-plan { max-width: 880px; }
+/* The clip grid is the Image grid — it brings its own layout; this just lets it fill. */
+.pxv-grid { flex: 1; min-height: 0; display: flex; }
 
 /* ── SCENE BUILDER (center) ── */
 .pxv-builder { position: relative; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0;
@@ -101,11 +97,6 @@ const CSS = `
 .pxv-also { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
 .pxv-also-label { font-size: 11px; color: var(--a2ui-text-tertiary); margin-right: 2px; }
 .pxv-also-note { flex-basis: 100%; font-size: 11px; color: var(--a2ui-text-tertiary); line-height: 1.4; }
-.pxv-shot-live { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-  border: 1px dashed var(--a2ui-accent); background: var(--a2ui-bg-secondary); }
-.pxv-live-stage { font-size: var(--a2ui-text-sm); color: var(--a2ui-text-primary); font-weight: var(--a2ui-font-semibold); }
-.pxv-live-time { font-size: var(--a2ui-text-xs); color: var(--a2ui-accent); font-variant-numeric: tabular-nums; }
-.pxv-live-note { font-size: var(--a2ui-text-xs); color: var(--a2ui-text-tertiary); }
 `;
 
 export interface VideoWorkspaceProps {
@@ -142,6 +133,40 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
   const storedModelId = useChatTurnsStore((st) => st.videoModelId);
   // The project this chain belongs to, so its clips are never orphaned.
   const threadId = useChatTurnsStore((st) => st.threadId);
+
+  /**
+   * The project's clips, for the grid. Read from the same endpoint the Film section will read —
+   * one list, two views. Refetched when a render lands here or a chain job finishes.
+   */
+  const [projectClips, setProjectClips] = useState<StageImage[]>([]);
+  const [clipsBump, setClipsBump] = useState(0);
+  const clipPrompts = useRef<Map<string, string>>(new Map());
+  /** Save = promote the clip to a first-class asset (retention: saved), the same act as the Image grid. */
+  const saveClip = useCallback(
+    async (img: StageImage): Promise<boolean> => {
+      try {
+        const res = await fetch('/api/assets', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            url: img.url,
+            model_label: img.modelLabel,
+            kind: 'video',
+            source: 'generated',
+            prompt: (img.assetId && clipPrompts.current.get(img.assetId)) || undefined,
+            thread_id: threadId ?? undefined,
+          }),
+        });
+        if (!res.ok) throw new Error('save failed');
+        toastManager.success('Saved to Assets');
+        return true;
+      } catch {
+        toastManager.error('Could not save to Assets');
+        return false;
+      }
+    },
+    [threadId],
+  );
   const setVideoModelId = useChatTurnsStore((st) => st.setVideoModelId);
   const modelId = storedModelId ?? runnable[0]?.id ?? '';
   /**
@@ -302,6 +327,28 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
       setStage('');
     }
   }
+  useEffect(() => {
+    if (!threadId) { setProjectClips([]); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/sequences/clips?thread_id=${encodeURIComponent(threadId)}`);
+        if (!res.ok) return;
+        const data = (await res.json()) as { clips?: { assetId: string; url: string; modelLabel?: string; createdAt?: number; prompt?: string }[] };
+        if (cancelled) return;
+        // Newest first — the grid reads top-down and the last render is what you came to see.
+        const sorted = [...(data.clips ?? [])].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+        clipPrompts.current = new Map(sorted.map((c) => [c.assetId, c.prompt ?? '']));
+        setProjectClips(sorted.map((c, i) => ({ url: c.url, modelLabel: c.modelLabel ?? 'Clip', index: i, turnId: c.assetId, assetId: c.assetId })));
+      } catch {
+        /* the grid simply stays as it was */
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [threadId, clips.length, clipsBump]);
+
+  const shots = plan?.beats && plan.beats.length >= 2 ? plan.beats : null;
+
   const [moves, setMoves] = useState<Set<string>>(new Set());
   const [duration, setDuration] = useState(6);
 
@@ -317,31 +364,43 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     <div className="pxv">
       <style>{CSS}</style>
 
-      {/* STORYBOARD */}
+      {/* THE CENTER — the shot plan while there is one, the project's clips otherwise. */}
       <div className="pxv-board">
-        <div className="pxv-board-head"><span className="pxv-label">Storyboard</span></div>
-        <div className="pxv-board-scroll">
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-            {rendering && (
-              <div>
-                <div className="pxv-shot pxv-shot-live">
-                  <span className="pxv-live-stage">{stage || 'Working…'}</span>
-                  <span className="pxv-live-time">{elapsed}s</span>
-                  <span className="pxv-live-note">Video takes 1–3 minutes</span>
-                </div>
-                <div className="pxv-connect"><Icon name="chevron-down" size={16} /></div>
-              </div>
-            )}
-            {/* THE CUT. This was a hardcoded placeholder ("Shot 1 · establishing") while the engine
-                underneath could already chain beats, bridge them by frame and merge them into a
-                scene. The strip is that engine made visible: the clips, in the order they will play,
-                and the one button that turns them into a finished file.
-
-                Everything it offers is FREE — reorder, leave out, assemble, download. Nothing here
-                re-renders, which is why none of it needs a confirmation. */}
-            <SequenceStrip threadId={threadId} refreshKey={clips.length} />
-          </div>
+        <div className="pxv-board-head">
+          <span className="pxv-label">{shots ? 'Shots' : 'Clips'}</span>
+          {!shots && projectClips.length > 0 ? <span className="pxv-why">{projectClips.length} in this project</span> : null}
         </div>
+        {shots ? (
+          <div className="pxv-board-scroll">
+            <div className="pxv-plan">
+              <ChainPanel
+                beats={shots}
+                modelId={model?.id ?? plan?.modelId ?? 'seedance-2.5'}
+                resolution={plan?.shot?.resolution}
+                aspectRatio={plan?.shot?.aspectRatio}
+                audio={audio && !!model?.video?.nativeAudio}
+                threadId={threadId ?? undefined}
+                // A pinned OPENING frame locks the first shot's composition — the whole sequence
+                // then inherits it through the bridging frames. Distinct from a guiding reference:
+                // the opening frame is literally the first frame, so a still showing the subject
+                // mid-action would make the sequence begin there.
+                startFrame={frames.find((f) => f.slot === 'start')?.url}
+                references={frames.filter((f) => f.slot === 'reference').map((f) => f.url)}
+                onJobStarted={() => setClipsBump((n) => n + 1)}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="pxv-grid">
+            <ImageStage
+              images={projectClips}
+              generating={rendering}
+              onSaveAsset={saveClip}
+              medium="video"
+              contextLabel={rendering ? `${stage || 'Rendering'} · ${elapsed}s` : undefined}
+            />
+          </div>
+        )}
       </div>
 
       {/* SCENE BUILDER */}
@@ -367,27 +426,6 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
           </button>
         </div>
         <div className="pxv-builder-scroll">
-          {/* A PROPOSED SEQUENCE leads, because it answers "why didn't my brief work?" before the
-              user starts tuning a single shot that was never going to deliver it. */}
-          {plan?.beats && plan.beats.length >= 2 ? (
-            <div className="pxv-card">
-              <ChainPanel
-                beats={plan.beats}
-                modelId={model?.id ?? plan.modelId ?? 'seedance-2.5'}
-                resolution={plan.shot?.resolution}
-                aspectRatio={plan.shot?.aspectRatio}
-                audio={audio && !!model?.video?.nativeAudio}
-                threadId={threadId ?? undefined}
-                // A pinned OPENING frame locks the first beat's composition — the whole sequence
-                // then inherits it through the bridging frames. Distinct from a guiding reference:
-                // the opening frame is literally the first frame, so a still showing the subject
-                // mid-action would make the sequence begin there.
-                startFrame={frames.find((f) => f.slot === 'start')?.url}
-                references={frames.filter((f) => f.slot === 'reference').map((f) => f.url)}
-              />
-            </div>
-          ) : null}
-
           {/* THE MODEL LEADS. It decides everything under it — the duration cap, whether sound
               exists, which frame slots the shot has — so it is chosen first and never below the fold. */}
           {runnable.length > 1 && (

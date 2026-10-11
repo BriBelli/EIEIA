@@ -273,14 +273,14 @@ export function ChainPanel({
       <style>{CSS}</style>
 
       <div className="pxch-head">
-        <span className="pxch-title">Sequence · {beats.length} beats</span>
+        <span className="pxch-title">{beats.length} shots, rendered in order</span>
         {job ? <span className="pxch-note">${job.costUsd.toFixed(2)} spent</span> : null}
       </div>
 
       {!job ? (
         <p className="pxch-why">
-          This model has no timeline, so these events would blur together in one render. Each beat is
-          rendered separately and opens on the still the one before it ended with.
+          One render cannot stage events in order — the model averages them into one motion. Each shot
+          is rendered on its own and opens on the last frame of the one before it.
         </p>
       ) : null}
 
@@ -326,7 +326,7 @@ export function ChainPanel({
                   type="button"
                   className="pxch-dl"
                   title="Download this clip"
-                  onClick={() => void downloadAsset({ url: c.url, kind: 'video', title: `beat-${(c.index ?? 0) + 1}`, assetId: c.assetId })}
+                  onClick={() => void downloadAsset({ url: c.url, kind: 'video', title: `shot-${(c.index ?? 0) + 1}`, assetId: c.assetId })}
                 >
                   <Icon name="download" size={13} />
                 </button>
@@ -377,7 +377,7 @@ export function ChainPanel({
           </span>
           <button type="button" className="pxch-btn" data-kind="go" onClick={() => void start()} disabled={starting}>
             <Icon name="sparkles" size={15} />
-            {starting ? 'Starting…' : `Render ${beats.length} beats`}
+            {starting ? 'Starting…' : `Render ${beats.length} shots`}
           </button>
         </div>
       ) : live ? (
@@ -406,10 +406,10 @@ export function ChainPanel({
         <div className="pxch-foot">
           <span className="pxch-note">
             {job.status === 'done'
-              ? `${doneCount} of ${beats.length} beats rendered · $${job.costUsd.toFixed(2)}`
+              ? `${doneCount} of ${beats.length} shots rendered · $${job.costUsd.toFixed(2)}`
               : job.status === 'cancelled'
-                ? `Stopped after ${doneCount} beats. What rendered is saved.`
-                : `Stopped after ${doneCount} beats.`}
+                ? `Stopped after ${doneCount} shots. What rendered is saved.`
+                : `Stopped after ${doneCount} shots.`}
           </span>
         </div>
       )}
@@ -417,7 +417,7 @@ export function ChainPanel({
       {/* Said once, at the bottom, where it answers the question the wait provokes. */}
       {live ? (
         <p className="pxch-note">
-          Each beat is a separate render, so this takes a few minutes. You can close this — it keeps
+          Each shot is a separate render, so this takes a few minutes. You can close this — it keeps
           going, and the clips are saved as they land.
         </p>
       ) : null}

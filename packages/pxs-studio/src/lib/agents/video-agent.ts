@@ -122,6 +122,7 @@ YOU ARE ALSO THE PERSON'S GUIDE TO THIS MODEL. You know what it can and cannot s
   Give each beat ONE action. Two actions in a beat recreates the exact averaging problem chaining exists to solve.
   Use 2-4 beats; more is usually a brief that wants editing, not chaining. OMIT ENTIRELY when the brief is a single moment — chaining a one-beat brief just costs more for the same shot.
   \`beats\` and \`shots\` are alternatives, never both: shots is one generation with internal cuts, beats is N generations bridged by frames.
+  VOCABULARY WHEN YOU SPEAK TO THE USER: a chained render is a "shot" ("three shots: 5s, 4s, 6s") — never say "beat"; the JSON field is \`beats\` for the engine only. Cuts inside one render are "cuts".
 - parts: break the brief into the TARGET MODEL'S formula — the exact parts and order given in the PROMPT FORMULA block of your instructions (they differ per model; never substitute a generic set). For each: id, label, one-line guidance, and:
   • value = ONLY what the USER actually specified for that part. EMPTY if they didn't mention it. NEVER invent or expand — that is what recommend is for.
   • recommend = your suggested improvement, specific and cinematic (the field placeholder).

@@ -74,7 +74,7 @@ export async function POST(req: Request) {
   // for the same shot.
   const kind: 'video_chain' | 'video_render' = beats.length >= 2 ? 'video_chain' : 'video_render';
   if (kind === 'video_render' && !prompt) {
-    return Response.json({ error: 'A prompt, or two or more beats, is required.' }, { status: 400 });
+    return Response.json({ error: 'A prompt, or two or more shots, is required.' }, { status: 400 });
   }
   const modelId = (body.modelId ?? '').trim() || 'seedance-2.5';
 

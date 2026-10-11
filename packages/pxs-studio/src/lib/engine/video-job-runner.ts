@@ -93,7 +93,7 @@ export async function runVideoJob(repo: Repository, job: Job): Promise<void> {
           progress: {
             ...job.progress,
             beatIndex: produced,
-            stage: `Rendering beat ${produced + 1} of ${job.progress.totalBeats}…`,
+            stage: `Rendering shot ${produced + 1} of ${job.progress.totalBeats}…`,
           },
         });
       } else if (ev.type === 'bridging') {

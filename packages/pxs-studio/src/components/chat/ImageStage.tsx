@@ -15,6 +15,7 @@
 
 import { useEffect, useState } from 'react';
 import { Icon } from '../ui';
+import { downloadAsset } from '../../lib/download-asset';
 import { GreetingHero } from '../GreetingHero';
 import { toastManager } from '../Toast';
 import type { FanModelStatus } from '../../store/chat-turns-store';
@@ -28,6 +29,8 @@ export interface StageImage {
   turnId: string;
   /** Fan-out fit score the model was picked by — used to RANK the model columns (best fit first). */
   score?: number;
+  /** Set when the tile is already a persisted asset (the Video grid) — download then records a keep. */
+  assetId?: string;
 }
 
 /** How results are laid out — the split toggle. Persisted per user. */
@@ -477,12 +480,27 @@ export function ImageStage({ images, generating, genPlan, fanTurnId, medium, con
         <button type="button" className="pxc-stage-icon" onClick={() => setViewerIndex(gi)} title="View">
           <Icon name="eye" size={15} />
         </button>
-        <button type="button" className="pxc-stage-icon" onClick={() => handleCopy(img)} title="Copy image">
-          <Icon name="copy" size={15} />
-        </button>
-        <a className="pxc-stage-icon" href={img.url} download={`pixcel-${img.index + 1}.png`} title="Download">
-          <Icon name="download" size={15} />
-        </a>
+        {isPlayable(img.url) ? (
+          // A clip downloads as a file with its real extension, and the download is a KEEP — the
+          // strongest verdict a user gives, so it is recorded on the asset.
+          <button
+            type="button"
+            className="pxc-stage-icon"
+            onClick={() => void downloadAsset({ url: img.url, kind: 'video', title: `clip-${img.index + 1}`, modelLabel: img.modelLabel, assetId: img.assetId })}
+            title="Download clip"
+          >
+            <Icon name="download" size={15} />
+          </button>
+        ) : (
+          <>
+            <button type="button" className="pxc-stage-icon" onClick={() => handleCopy(img)} title="Copy image">
+              <Icon name="copy" size={15} />
+            </button>
+            <a className="pxc-stage-icon" href={img.url} download={`pixcel-${img.index + 1}.png`} title="Download">
+              <Icon name="download" size={15} />
+            </a>
+          </>
+        )}
       </div>
       {img.modelLabel && <span className="pxc-stage-badge">{img.modelLabel}</span>}
     </div>
@@ -683,8 +701,13 @@ function StageViewer({
           <Icon name="arrow-right" size={20} />
         </button>
       )}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className="pxc-viewer-img" src={img.url} alt={img.modelLabel || 'artifact'} onClick={(e) => e.stopPropagation()} />
+      {isPlayable(img.url) ? (
+        // A clip in the viewer is for WATCHING — native controls, sound on, starts playing.
+        <video className="pxc-viewer-img" src={img.url} controls autoPlay playsInline onClick={(e) => e.stopPropagation()} />
+      ) : (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className="pxc-viewer-img" src={img.url} alt={img.modelLabel || 'artifact'} onClick={(e) => e.stopPropagation()} />
+      )}
       {index < images.length - 1 && (
         <button type="button" className="pxc-viewer-btn pxc-viewer-next" onClick={(e) => { e.stopPropagation(); onIndex(index + 1); }} aria-label="Next">
           <Icon name="arrow-right" size={20} />

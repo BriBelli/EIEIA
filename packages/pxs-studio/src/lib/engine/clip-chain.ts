@@ -128,8 +128,8 @@ export async function* runClipChain(
       type: 'stopped',
       atBeat: 0,
       reason:
-        `This ${beats.length}-beat sequence needs up to $${est.high.toFixed(2)} and your remaining ` +
-        `budget is $${opts.budgetUsd.toFixed(2)}. Raise the budget or use fewer beats — nothing was rendered.`,
+        `This ${beats.length}-shot sequence needs up to $${est.high.toFixed(2)} and your remaining ` +
+        `budget is $${opts.budgetUsd.toFixed(2)}. Raise the budget or use fewer shots — nothing was rendered.`,
       produced: 0,
     };
     return;
@@ -154,7 +154,7 @@ export async function* runClipChain(
       yield {
         type: 'stopped',
         atBeat: i,
-        reason: rendered.reason ?? `beat ${i + 1} produced no clip`,
+        reason: rendered.reason ?? `shot ${i + 1} produced no clip`,
         produced: clips.length,
       };
       yield { type: 'done', clips, costUsd };
@@ -184,8 +184,8 @@ export async function* runClipChain(
         type: 'stopped',
         atBeat: i + 1,
         reason:
-          `Couldn't carry the last frame of beat ${i + 1} into beat ${i + 2}` +
-          `${extracted.reason ? ` — ${extracted.reason}` : ''}. The beats already rendered are saved.`,
+          `Couldn't carry the last frame of shot ${i + 1} into shot ${i + 2}` +
+          `${extracted.reason ? ` — ${extracted.reason}` : ''}. The shots already rendered are saved.`,
         produced: clips.length,
       };
       yield { type: 'done', clips, costUsd };
