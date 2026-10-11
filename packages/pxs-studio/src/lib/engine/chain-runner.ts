@@ -63,7 +63,7 @@ export async function* runLiveChain(input: ChainRunInput): AsyncGenerator<ChainE
   const deps: ChainDeps = {
     // ONE BEAT = ONE RENDER. `startFrame` is what makes it open where the last one landed; the
     // adapter routes that to the model's image-to-video endpoint.
-    renderBeat: async ({ prompt, durationSec, startFrame, index }) => {
+    renderBeat: async ({ prompt, durationSec, startFrame, keyframes, timeline, endFrame, index }) => {
       let url = '';
       let costUsd = 0;
       let reason: string | undefined;
@@ -78,7 +78,11 @@ export async function* runLiveChain(input: ChainRunInput): AsyncGenerator<ChainE
           aspectRatio: input.aspectRatio,
           audio: input.audio,
           startFrame,
-          // Beat 1 only — see `references` above. A bridged beat already has its opening still.
+          // What the user pinned inside THIS shot, and the still it lands on (last shot only).
+          keyframes,
+          timeline,
+          endFrame,
+          // Shot 1 only — see `references` above. A bridged shot already has its opening still.
           references: !startFrame && index === 0 ? input.references : undefined,
         })) {
           if (ev.type === 'clip') {

@@ -27,10 +27,16 @@
  */
 
 export interface ChainBeat {
-  /** What happens in this beat — one clear action, not three. */
+  /** What happens in this shot — one clear action, not three. */
   prompt: string;
-  /** Seconds for this beat. Omitted → the chain's default. */
+  /** Seconds for this shot. Omitted → the chain's default. */
   durationSec?: number;
+  /** Stills pinned INSIDE this shot, seconds from its start — `@flame at 0:04` placed here. */
+  keyframes?: { url: string; atSec: number }[];
+  /** Timecoded instructions inside this shot. */
+  timeline?: { atSec: number; note: string }[];
+  /** The still this shot lands on — only the LAST shot of a chain carries one. */
+  endFrame?: string;
 }
 
 /** One produced link in the chain. */
@@ -67,6 +73,9 @@ export interface ChainDeps {
     prompt: string;
     durationSec: number;
     startFrame?: string;
+    keyframes?: { url: string; atSec: number }[];
+    timeline?: { atSec: number; note: string }[];
+    endFrame?: string;
     index: number;
   }) => Promise<{ clip: { url: string; durationSec?: number; hasAudio?: boolean } | null; costUsd: number; reason?: string }>;
   /** Pull the last frame of a clip, for the next beat to open on. */
@@ -145,7 +154,15 @@ export async function* runClipChain(
     const durationSec = beat.durationSec ?? defaultDuration;
     yield { type: 'beat_start', index: i, total: beats.length, prompt: beat.prompt, openedOn: openOn };
 
-    const rendered = await deps.renderBeat({ prompt: beat.prompt, durationSec, startFrame: openOn, index: i });
+    const rendered = await deps.renderBeat({
+      prompt: beat.prompt,
+      durationSec,
+      startFrame: openOn,
+      keyframes: beat.keyframes,
+      timeline: beat.timeline,
+      endFrame: beat.endFrame,
+      index: i,
+    });
     costUsd = Number((costUsd + (rendered.costUsd || 0)).toFixed(3));
 
     if (!rendered.clip) {

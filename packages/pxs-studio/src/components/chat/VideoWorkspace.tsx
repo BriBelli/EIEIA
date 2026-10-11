@@ -104,13 +104,13 @@ export interface VideoWorkspaceProps {
   /** The video agent's deconstruction of your brief — parts + the shot specs it chose. */
   plan?: {
     parts?: { id: string; label: string; value?: string }[];
-    shot?: { durationSec?: number; resolution?: string; aspectRatio?: string; audio?: boolean };
+    shot?: { durationSec?: number; resolution?: string; aspectRatio?: string; audio?: boolean } & { startFrame?: string; endFrame?: string; keyframes?: { url: string; atSec: number }[]; references?: string[] };
     modelId?: string;
     media?: string;
     /** A PROPOSED CHAIN — present when the brief is a sequence of beats the model cannot stage in
      *  one render. Takes over the panel, because approving it is a different decision from tuning
      *  a single shot: it is N renders, and it is priced and approved as one thing. */
-    beats?: { prompt: string; durationSec?: number }[];
+    beats?: { prompt: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string }[];
   } | null;
   /** Live part values (the agent edits these as you talk to it). */
   planValues?: Record<string, string>;
@@ -236,6 +236,20 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
   const model = runnable.find((m) => m.id === modelId) ?? runnable[0];
   const framePlan = useMemo(() => (model ? planFrames(model) : null), [model]);
   const [frames, setFrames] = useState<ShotFrame[]>([]);
+  // What the user pinned in the agent box (`@plate at 0:04`) comes back on the plan — put it on the
+  // cards, so the builder shows the same shot the agent planned. Only when the cards are empty: a
+  // card the user has already set here is theirs.
+  useEffect(() => {
+    const sh = plan?.shot;
+    if (!sh || frames.length > 0) return;
+    const next: ShotFrame[] = [];
+    if (sh.startFrame) next.push({ id: 'agent-start', slot: 'start', url: sh.startFrame, atSec: 0 });
+    for (const [i, k] of (sh.keyframes ?? []).entries()) next.push({ id: `agent-key-${i}`, slot: 'key', url: k.url, atSec: k.atSec });
+    if (sh.endFrame) next.push({ id: 'agent-end', slot: 'end', url: sh.endFrame });
+    for (const [i, r] of (sh.references ?? []).entries()) next.push({ id: `agent-ref-${i}`, slot: 'reference', url: r });
+    if (next.length > 0) setFrames(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan?.shot?.startFrame, plan?.shot?.endFrame, plan?.shot?.keyframes, plan?.shot?.references]);
   /** The chosen model's real ceiling — the slider cannot ask for a clip it will not make. */
   const alsoModels = useMemo(() => runnable.filter((m) => alsoIds.includes(m.id) && m.id !== model?.id), [runnable, alsoIds, model?.id]);
   // The shortest cap among everyone rendering — a 20s shot sent to a 15s model is a silent clamp.

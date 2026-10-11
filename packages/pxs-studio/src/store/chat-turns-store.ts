@@ -4,6 +4,7 @@ import type { BudgetState } from '../lib/db/usage';
 import { create } from 'zustand';
 import { DEV_USER_ID } from '../lib/db/models';
 import type { Asset, Interaction } from '../lib/db/models';
+import { framesToShot, type MentionFrame } from '../lib/engine/mention-frames';
 import type { ThinkingStep } from '../components/chat/ThinkingIndicator';
 import type { Source } from '../components/chat/SourcesRow';
 
@@ -189,11 +190,11 @@ export interface A2UIBuilderBlock {
    *  Prompt Guide panel returns in PR-10d). */
   model?: { label: string; maxReferences: number; supports: string[] };
   /** The shot specs the video agent owns, when this is a video builder. */
-  shot?: { durationSec?: number; resolution?: string; aspectRatio?: string; audio?: boolean };
+  shot?: { durationSec?: number; resolution?: string; aspectRatio?: string; audio?: boolean } & { startFrame?: string; endFrame?: string; keyframes?: { url: string; atSec: number }[]; references?: string[] };
   /** A PROPOSED CHAIN — the brief is a sequence of beats no model can stage in one render, so each
    *  becomes its own clip opening on the still the last one ended with. A proposal, never a
    *  dispatch: N beats is N renders, and the user approves the price first. */
-  beats?: { prompt: string; durationSec?: number }[];
+  beats?: { prompt: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string }[];
 }
 
 /** Any A2UI block a turn can carry. */
@@ -382,7 +383,9 @@ interface ChatTurnsState {
     referenceAssetIds?: (string | null)[],
     /** Aligned with `references` by index — what each image is FOR ('character' | 'style' | 'object'
      *  | 'general'). Routed to the model's real input channel by the reference planner. */
-    referenceRoles?: string[]
+    referenceRoles?: string[],
+    /** Video only: the attachments as FRAMES — `@plate at 0:04` → a still pinned at 4s. */
+    frames?: MentionFrame[]
   ) => string;
   /** Restore a persisted conversation from the SQLite store (reload/reopen hydration). */
   loadThread: (threadId: string) => Promise<void>;
@@ -418,7 +421,8 @@ export const useChatTurnsStore = create<ChatTurnsState>((set, get) => {
     // plain reference, which is exactly the previous behaviour.
     referenceRoles: string[] | undefined = undefined,
     builder?: { parts: { id: string; label: string; value: string }[] },
-    referenceAssetIds?: (string | null)[]
+    referenceAssetIds?: (string | null)[],
+    frames?: MentionFrame[]
   ) {
     // Carry the COMPLETED prior turns as history so follow-ups stay coherent. (The just-added
     // turn is excluded — its assistant text doesn't exist yet.) An image-agent turn's reply lives
@@ -468,6 +472,10 @@ export const useChatTurnsStore = create<ChatTurnsState>((set, get) => {
                   fanModels: st.fanConfig.fanModels,
                   perModel: st.fanConfig.perModel,
                   aspectRatio: st.fanConfig.aspect,
+                  // The plates, with their times. A bare attachment is a reference; `@plate at 0:04`
+                  // is a still at 4s; `@plate opening` is the first frame. Without this the image
+                  // the user attached was paid for and ignored.
+                  ...(frames && frames.length > 0 ? framesToShot(frames) : {}),
                 },
               }
             : toImageAgent
@@ -866,7 +874,7 @@ export const useChatTurnsStore = create<ChatTurnsState>((set, get) => {
           lastEdit: null,
         };
       }),
-    send: (prompt, references = [], builder, referenceAssetIds, referenceRoles) => {
+    send: (prompt, references = [], builder, referenceAssetIds, referenceRoles, frames) => {
       const clean = prompt.trim();
       const id =
         typeof crypto !== 'undefined' && crypto.randomUUID
@@ -892,7 +900,7 @@ export const useChatTurnsStore = create<ChatTurnsState>((set, get) => {
         ],
       }));
       // Fire and forget — the turn lives in the store, streamed in the background.
-      void run(id, clean, references, referenceRoles, builder, referenceAssetIds);
+      void run(id, clean, references, referenceRoles, builder, referenceAssetIds, frames);
       return id;
     },
     loadThread: async (threadId) => {

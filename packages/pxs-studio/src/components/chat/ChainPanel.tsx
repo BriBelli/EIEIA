@@ -94,6 +94,11 @@ const CSS = `
 export interface ChainBeatInput {
   prompt: string;
   durationSec?: number;
+  /** Stills pinned inside this shot (seconds from its start) — placed by the agent from `@plate at 0:04`. */
+  keyframes?: { url: string; atSec: number }[];
+  timeline?: { atSec: number; note: string }[];
+  /** The still the last shot lands on. */
+  endFrame?: string;
 }
 
 interface JobClip {

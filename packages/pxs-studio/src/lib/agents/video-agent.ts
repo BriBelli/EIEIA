@@ -33,6 +33,7 @@ import {
 import { coordinateVideo, type VideoCoordEvent } from '../engine/video-coordinator';
 import { normalizeVideoTask, videoVocabularyPrompt, type VideoTask } from '../engine/video-vocabulary';
 import { videoAgentSkills } from './skills';
+import { describePinnedFrames, placeFramesOnShots } from '../engine/mention-frames';
 
 const MODEL = AGENT_MODELS.imageAgent;
 
@@ -60,7 +61,7 @@ export interface VideoBuilderBlock {
   assembly?: string;
   model?: { label: string; maxReferences: number; supports: string[] };
   /** The shot specs the agent owns — what the render controls bind to. */
-  shot?: { durationSec: number; resolution?: string; aspectRatio?: string; audio: boolean; task?: VideoTask };
+  shot?: { durationSec: number; resolution?: string; aspectRatio?: string; audio: boolean; task?: VideoTask; startFrame?: string; endFrame?: string; keyframes?: { url: string; atSec: number }[]; references?: string[] };
   /**
    * A PROPOSED CHAIN — present only when the brief is temporal choreography the model cannot stage
    * in one render. Each beat becomes its own clip, opening on the still the previous one ended with.
@@ -68,7 +69,7 @@ export interface VideoBuilderBlock {
    * It is a PROPOSAL, never a dispatch: N beats is N renders, so the user sees the beats and the
    * price and approves before anything is spent.
    */
-  beats?: { prompt: string; durationSec?: number }[];
+  beats?: { prompt: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string }[];
 }
 
 export type VideoAgentEvent =
@@ -122,6 +123,7 @@ YOU ARE ALSO THE PERSON'S GUIDE TO THIS MODEL. You know what it can and cannot s
   Give each beat ONE action. Two actions in a beat recreates the exact averaging problem chaining exists to solve.
   Use 2-4 beats; more is usually a brief that wants editing, not chaining. OMIT ENTIRELY when the brief is a single moment — chaining a one-beat brief just costs more for the same shot.
   \`beats\` and \`shots\` are alternatives, never both: shots is one generation with internal cuts, beats is N generations bridged by frames.
+  PINNED FRAMES: when the brief says frames are pinned, say in \`opener\` whether THIS model lands a pinned second exactly (it has native keyframes) or treats it as a request it may land a second or two late — a guarantee and a polite request must never sound the same.
   VOCABULARY WHEN YOU SPEAK TO THE USER: a chained render is a "shot" ("three shots: 5s, 4s, 6s") — never say "beat"; the JSON field is \`beats\` for the engine only. Cuts inside one render are "cuts".
 - parts: break the brief into the TARGET MODEL'S formula — the exact parts and order given in the PROMPT FORMULA block of your instructions (they differ per model; never substitute a generic set). For each: id, label, one-line guidance, and:
   • value = ONLY what the USER actually specified for that part. EMPTY if they didn't mention it. NEVER invent or expand — that is what recommend is for.
@@ -289,6 +291,8 @@ export async function* runVideoAgent(frame: VideoAgentFrame, turn: VideoAgentTur
     return;
   }
 
+  // What the user pinned, in words, so the plan is built AROUND the plates rather than beside them.
+  const pinned = describePinnedFrames(turn.shot);
   yield { type: 'step', id: 'shaping', label: `Shaping the ${facts.formula.parts.length} shot parts…`, status: 'start' };
   let plan: Record<string, unknown> = {};
   try {
@@ -305,7 +309,8 @@ export async function* runVideoAgent(frame: VideoAgentFrame, turn: VideoAgentTur
           role: 'user',
           content:
             `BRIEF (verified — start at Decide):\n${JSON.stringify(frame)}\n\n` +
-            `This is the CONSULTATION leg: do NOT render, nothing is generated now.\n\n${videoFormulaBrief(facts)}`,
+            `This is the CONSULTATION leg: do NOT render, nothing is generated now.\n\n${videoFormulaBrief(facts)}` +
+            (pinned ? `\n\n${pinned}` : ''),
         },
       ],
     } as unknown as Anthropic.MessageCreateParamsNonStreaming);
@@ -354,8 +359,25 @@ export async function* runVideoAgent(frame: VideoAgentFrame, turn: VideoAgentTur
           ...facts.features.slice(0, 4),
         ],
       },
-      shot: { durationSec, resolution, aspectRatio: typeof plan.aspectRatio === 'string' ? plan.aspectRatio : undefined, audio, task: task ?? undefined },
-      beats: parseBeats(plan.beats, durationSec),
+      shot: {
+        durationSec,
+        resolution,
+        aspectRatio: typeof plan.aspectRatio === 'string' ? plan.aspectRatio : undefined,
+        audio,
+        task: task ?? undefined,
+        // The pins come back on the plan so the builder's cards show the shot the agent planned.
+        startFrame: turn.shot?.startFrame,
+        endFrame: turn.shot?.endFrame,
+        keyframes: turn.shot?.keyframes,
+        references: turn.shot?.references,
+      },
+      // A still at an absolute second lands on the shot that contains it; the closing still on the
+      // last shot. Placed deterministically — the agent decides the shots, the arithmetic decides
+      // which shot a pinned second falls in.
+      beats: (() => {
+        const shots = parseBeats(plan.beats, durationSec);
+        return shots ? placeFramesOnShots(shots, turn.shot?.keyframes, turn.shot?.endFrame, durationSec) : undefined;
+      })(),
     },
   };
   yield { type: 'gen_done', costUsd: 0 };

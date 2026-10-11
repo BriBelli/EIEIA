@@ -24,6 +24,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useChatTurnsStore, a2uiSurface, type A2UIReferencesBlock, type A2UIBuilderBlock } from '../store/chat-turns-store';
 import { useSettings } from '../store/settings-store';
 import { Composer, Icon, type ComposerAttachment } from './ui';
+import { parseFrameMentions } from '../lib/engine/mention-frames';
 import { MessageTurn } from './chat/MessageTurn';
 import { ImageStage, type StageImage } from './chat/ImageStage';
 import { VideoWorkspace } from './chat/VideoWorkspace';
@@ -176,6 +177,9 @@ export default function ChatView({ initialPrompt }: Props) {
       const valid = (attachments ?? []).filter((a) => a.dataUrl);
       const refs = valid.map((a) => a.dataUrl);
       const refIds = valid.map((a) => a.assetId ?? null);
+      // `@plate at 0:04` — the words after a mention make the attachment a FRAME (opening, closing,
+      // a still at a second). Read here, where the text and the attachments are both in hand.
+      const frames = valid.length > 0 ? parseFrameMentions(t, valid.map((a) => ({ name: a.name, dataUrl: a.dataUrl, assetId: a.assetId }))) : undefined;
       if (!t && refs.length === 0) return;
       // GRACEFUL GATE — a creative section holds EXECUTION only when we KNOW the agent is still warming
       // (Chat never gates; unknown/ready → proceed, since the server warmed on boot). Draft is kept;
@@ -196,7 +200,7 @@ export default function ChatView({ initialPrompt }: Props) {
           break;
         }
       }
-      send(t, refs, builderState, refIds);
+      send(t, refs, builderState, refIds, undefined, frames);
       setDraft('');
     },
     [send]
@@ -531,7 +535,13 @@ export default function ChatView({ initialPrompt }: Props) {
           {/* Attach is enabled EVERYWHERE, including the front door: the Operator carries whatever the
               user brings (prompt + references) and transfers it to the specialist — it never gatekeeps.
               References persist on the turn (chat-turn route) so they ride along + rehydrate on reload. */}
-          <Composer value={draft} onChange={setDraft} onSubmit={submit} attachEnabled />
+          <Composer
+            value={draft}
+            onChange={setDraft}
+            onSubmit={submit}
+            attachEnabled
+            placeholder={activeMedium === 'video' ? 'Describe the shot · @ a plate, add “at 0:04” to pin it to a second' : undefined}
+          />
           {/* Render settings (models · images · aspect) — only in a creative section. The MEDIUM is set
               by the main nav (Chat / Image / Video), not a duplicate pill on the prompt. */}
           {activeMedium !== 'chat' && (

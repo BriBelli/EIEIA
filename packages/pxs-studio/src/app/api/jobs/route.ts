@@ -52,7 +52,7 @@ export async function POST(req: Request) {
     thread_id?: string;
     kind?: 'video_chain' | 'video_render';
     prompt?: string;
-    beats?: { prompt?: string; durationSec?: number }[];
+    beats?: { prompt?: string; durationSec?: number; keyframes?: { url?: string; atSec?: number }[]; timeline?: { atSec?: number; note?: string }[]; endFrame?: string }[];
     modelId?: string;
     resolution?: string;
     aspectRatio?: string;
@@ -66,7 +66,19 @@ export async function POST(req: Request) {
 
   const userId = (body.user_id ?? '').trim() || DEV_USER_ID;
   const beats = (body.beats ?? [])
-    .map((b) => ({ prompt: (b?.prompt ?? '').trim(), durationSec: b?.durationSec }))
+    .map((b) => ({
+      prompt: (b?.prompt ?? '').trim(),
+      durationSec: b?.durationSec,
+      // The user's pins ride with the shot they fall in — dropping them here would render a plan
+      // that quietly ignores the plate they placed.
+      ...(b?.keyframes?.length
+        ? { keyframes: b.keyframes.filter((k): k is { url: string; atSec: number } => typeof k?.url === 'string' && typeof k?.atSec === 'number') }
+        : {}),
+      ...(b?.timeline?.length
+        ? { timeline: b.timeline.filter((t): t is { atSec: number; note: string } => typeof t?.note === 'string' && typeof t?.atSec === 'number') }
+        : {}),
+      ...(typeof b?.endFrame === 'string' && b.endFrame ? { endFrame: b.endFrame } : {}),
+    }))
     .filter((b) => b.prompt.length > 0);
   const prompt = (body.prompt ?? '').trim();
 
