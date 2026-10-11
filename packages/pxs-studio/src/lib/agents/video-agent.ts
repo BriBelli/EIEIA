@@ -34,6 +34,9 @@ import { coordinateVideo, type VideoCoordEvent } from '../engine/video-coordinat
 import { normalizeVideoTask, videoVocabularyPrompt, type VideoTask } from '../engine/video-vocabulary';
 import { videoAgentSkills } from './skills';
 import { describePinnedFrames, placeFramesOnShots } from '../engine/mention-frames';
+import { getDb } from '../db';
+import { tavilySearch } from './model-agent/tavily';
+import { isResearchable, researchSubject, subjectBriefPrompt, subjectDistillPrompt, SUBJECT_DISTILL_SYSTEM } from './subject-research';
 
 const MODEL = AGENT_MODELS.imageAgent;
 
@@ -293,24 +296,55 @@ export async function* runVideoAgent(frame: VideoAgentFrame, turn: VideoAgentTur
 
   // What the user pinned, in words, so the plan is built AROUND the plates rather than beside them.
   const pinned = describePinnedFrames(turn.shot);
+
+  // THE SUBJECT, RESEARCHED. How the thing in the brief actually moves, sounds and looks under
+  // power is looked up now — with sources — not read from a skill file that was right about one
+  // car once. No key or nothing found → the agent plans without it, and says nothing it cannot back.
+  const client = turn.client ?? new Anthropic();
+  let subjectText = '';
+  if (isResearchable(frame.subject)) {
+    yield { type: 'step', id: 'subject', label: `Looking up ${frame.subject}…`, status: 'start' };
+    const brief = await researchSubject(frame, {
+      search: (q) => tavilySearch(q, { maxResults: 4 }),
+      distill: async (subject, goal, pages) => {
+        const msg = await client.messages.create({
+          model: AGENT_MODELS.research,
+          max_tokens: 1200,
+          system: SUBJECT_DISTILL_SYSTEM,
+          messages: [{ role: 'user', content: subjectDistillPrompt(subject, goal, pages) }],
+        } as unknown as Anthropic.MessageCreateParamsNonStreaming);
+        const parsed = parseJsonResponse(responseText(msg)) as { facts?: unknown } | null;
+        return Array.isArray(parsed?.facts) ? (parsed!.facts as string[]) : [];
+      },
+      repo: await getDb().catch(() => undefined),
+    }).catch(() => null);
+    subjectText = brief ? subjectBriefPrompt(brief) : '';
+    yield {
+      type: 'step',
+      id: 'subject',
+      status: 'done',
+      detail: brief ? `${brief.facts.length} facts${brief.cached ? ' (cached)' : ''} · ${brief.sources.length} sources` : 'nothing verifiable found — planning without it',
+    };
+  }
+
   yield { type: 'step', id: 'shaping', label: `Shaping the ${facts.formula.parts.length} shot parts…`, status: 'start' };
   let plan: Record<string, unknown> = {};
   try {
-    const client = turn.client ?? new Anthropic();
     const msg = await client.messages.create({
       model: MODEL,
       max_tokens: 8000,
       thinking: { type: 'adaptive' },
       // Craft learned from renders rides in by relevance — a vehicle brief gets the vehicle shard,
       // a portrait never pays for it.
-      system: VIDEO_AGENT_SYSTEM.replace('__VIDEO_TASKS__', videoVocabularyPrompt()) + videoAgentSkills({ text: JSON.stringify(frame) }),
+      system: VIDEO_AGENT_SYSTEM.replace('__VIDEO_TASKS__', videoVocabularyPrompt()) + videoAgentSkills({ subjectResearched: subjectText.length > 0 }),
       messages: [
         {
           role: 'user',
           content:
             `BRIEF (verified — start at Decide):\n${JSON.stringify(frame)}\n\n` +
             `This is the CONSULTATION leg: do NOT render, nothing is generated now.\n\n${videoFormulaBrief(facts)}` +
-            (pinned ? `\n\n${pinned}` : ''),
+            (pinned ? `\n\n${pinned}` : '') +
+            (subjectText ? `\n\n${subjectText}` : ''),
         },
       ],
     } as unknown as Anthropic.MessageCreateParamsNonStreaming);

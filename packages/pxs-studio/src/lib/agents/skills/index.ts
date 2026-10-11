@@ -73,16 +73,12 @@ export function imageAgentSkills(): string {
 }
 
 /**
- * The Video agent's craft for this brief. Nothing loads by default — the agent's thin prompt plus
- * the model's own doctrine carry the general case. Shards are learned from paid renders and load
- * only when the brief signals the subject they were learned on.
+ * The Video agent's craft for this turn. Nothing about the WORLD lives here — a subject's physics are
+ * researched at plan time (subject-research.ts). What loads is the PROCEDURE for using that research
+ * when it is present: write motion as the researched facts, not as adjectives.
  */
-export function videoAgentSkills(ctx: { text: string }): string {
-  const rels: string[] = [];
-  if (hasSignal(ctx.text, ['car', 'vehicle', 'lamborghini', 'drive', 'driving', 'highway', 'freeway', 'engine', 'exhaust', 'downshift', 'wheels', 'motorcycle', 'truck', 'race'])) {
-    rels.push('video-agent/vehicle-motion');
-  }
-  return compose(rels);
+export function videoAgentSkills(ctx: { subjectResearched: boolean }): string {
+  return compose(ctx.subjectResearched ? ['video-agent/subject-research'] : []);
 }
 
 /** The Model agent's capability-lookup craft. */

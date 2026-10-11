@@ -41,7 +41,8 @@ export type RecordCategory =
   | 'model_card'
   | 'model_doctrine'
   | 'job'
-  | 'sequence';
+  | 'sequence'
+  | 'subject_brief';
 
 /** Fields carried by EVERY record, regardless of category. Timestamps are ms epoch. */
 export interface BaseRecord {
@@ -435,4 +436,17 @@ export interface SequenceItem {
    * instruction to the assembler ("dissolve 0.5s", "the flame carries over"), not a menu.
    */
   transition?: string;
+}
+
+/**
+ * A SUBJECT BRIEF — what the thing in a brief actually does, researched from the live web at plan
+ * time and cached. Facts about the world are researched, never hand-typed into a skill: "how a
+ * Gallardo squats under power" is looked up, with sources, and expires. One per normalized subject.
+ */
+export interface SubjectBriefRecord extends BaseRecord {
+  category: 'subject_brief';
+  subject: string;
+  facts: string[];
+  sources: { title: string; url: string }[];
+  researched_at: number;
 }
