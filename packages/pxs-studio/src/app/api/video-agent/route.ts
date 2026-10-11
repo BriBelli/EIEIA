@@ -56,7 +56,11 @@ export async function POST(req: Request) {
      * N beats is N renders, and that spend is the user's to authorize.
      */
     beats?: { prompt?: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string }[];
+    /** The attachments as the user named and placed them — only the names are read here, to title the persisted uploads. */
+    frames?: { url?: string; name?: string }[];
   };
+  const nameOf = new Map<string, string>();
+  for (const f of body.frames ?? []) if (typeof f?.url === 'string' && typeof f?.name === 'string' && f.name.trim()) nameOf.set(f.url, f.name.trim().slice(0, 80));
 
   const prompt = (body.prompt ?? '').trim();
   const renderPrompt = (body.render_prompt ?? '').trim();
@@ -176,6 +180,8 @@ export async function POST(req: Request) {
                 created_at: now, updated_at: now, kind: 'image', source: 'upload',
                 retention: 'ephemeral', thread_id: threadId, interaction_id: interactionId,
                 url: refStored.url, index: i,
+                // Named, so it can be `@`-mentioned later.
+                ...(nameOf.get(refUrls[i]!) ? { title: nameOf.get(refUrls[i]!) } : {}),
               } as Asset);
               refAssetIds.push(refId);
             }

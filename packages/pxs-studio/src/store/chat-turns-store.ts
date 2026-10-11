@@ -477,6 +477,8 @@ export const useChatTurnsStore = create<ChatTurnsState>((set, get) => {
                   // the user attached was paid for and ignored.
                   ...(frames && frames.length > 0 ? framesToShot(frames) : {}),
                 },
+                // Names + placement as typed — the route titles the persisted uploads from these.
+                ...(frames && frames.length > 0 ? { frames: frames.map((f) => ({ url: f.url, name: f.name, slot: f.slot, atSec: f.atSec })) } : {}),
               }
             : toImageAgent
             ? {
@@ -487,6 +489,7 @@ export const useChatTurnsStore = create<ChatTurnsState>((set, get) => {
                 section: st.activeMedium,
                 references, // attached reference images (data URLs) for the Image agent
                 ...(referenceRoles && referenceRoles.length > 0 ? { reference_roles: referenceRoles } : {}),
+                ...(frames && frames.length > 0 ? { reference_names: frames.map((f) => f.name) } : {}),
                 reference_asset_ids: referenceAssetIds, // aligned with references — existing saved-asset ids (lineage)
                 builder, // present → COLLABORATION: the agent can edit the parts, not just render
                 fan: st.fanConfig, // the picker/config: which models, how many, images each, aspect
@@ -502,6 +505,7 @@ export const useChatTurnsStore = create<ChatTurnsState>((set, get) => {
                 // it rides along to the specialist on transfer + rehydrates on reload.
                 references,
                 reference_asset_ids: referenceAssetIds,
+                ...(frames && frames.length > 0 ? { reference_names: frames.map((f) => f.name) } : {}),
                 // The composer's render config (models · images · aspect) rides along too — when the
                 // intent is Image/Video the Operator hands it straight to the specialist, so a render
                 // uses what you SET, not the default. Without this the fan silently fell back to 1.

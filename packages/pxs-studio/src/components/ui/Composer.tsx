@@ -129,6 +129,12 @@ const CSS = `
 }
 `;
 
+/** A file name as a mention handle: no extension, no whitespace, nothing `@` cannot follow. */
+function mentionName(fileName: string): string {
+  const base = fileName.replace(/\.[a-z0-9]{2,5}$/i, '').trim().replace(/\s+/g, '-').replace(/[^\w.-]/g, '');
+  return base || 'image';
+}
+
 /** Read a File as a data URL (resolves '' on failure). */
 function readAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve) => {
@@ -183,7 +189,8 @@ export function Composer({
         setAssetPool(
           rows.map((a) => ({
             id: String((a as { id?: string }).id ?? ''),
-            name: String((a as { title?: string }).title ?? '').trim() || 'Untitled',
+            // An asset with no title still needs a handle `@` can match — kind + the id's tail.
+            name: String((a as { title?: string }).title ?? '').trim() || `${String((a as { kind?: string }).kind ?? 'asset')}-${String((a as { id?: string }).id ?? '').slice(-4)}`,
             url: String((a as { url?: string }).url ?? ''),
             kind: (a as { kind?: string }).kind,
             tags: (a as { tags?: string[] }).tags,
@@ -196,9 +203,11 @@ export function Composer({
     };
   }, [attachEnabled]);
 
+  const attachedPool: MentionAsset[] = attachments.map((a) => ({ id: a.assetId ?? a.id, name: a.name, url: a.dataUrl, kind: 'attached' }));
+  const pool = [...attachedPool, ...assetPool.filter((a) => !attachedPool.some((p) => p.id === a.id))];
   const matches =
-    mention && assetPool.length > 0
-      ? assetPool
+    mention && pool.length > 0
+      ? pool
           .filter((a) => {
             const q = mention.query.toLowerCase();
             return !q || a.name.toLowerCase().includes(q) || (a.tags ?? []).some((t) => t.toLowerCase().includes(q));
@@ -213,8 +222,9 @@ export function Composer({
     onChange(`${before}@${asset.name} ${after}`);
     setMention(null);
     // Attach the EXISTING asset (id-linked) so the generation's lineage points at the real asset.
+    // Something already attached (a fresh upload, or a mention made earlier) is only NAMED again.
     setAttachments((prev) =>
-      prev.some((a) => a.assetId === asset.id)
+      prev.some((a) => a.assetId === asset.id || a.id === asset.id)
         ? prev
         : [...prev, { id: `asset-${asset.id}`, name: asset.name, dataUrl: asset.url, assetId: asset.id }].slice(0, maxAttachments)
     );
@@ -264,7 +274,8 @@ export function Composer({
     const picked = await Promise.all(
       files.slice(0, room).map(async (f) => ({
         id: `${f.name}-${f.size}-${f.lastModified}`,
-        name: f.name,
+        // The name is what `@` matches, so it has to be typeable: "lambo no flame.jpg" → lambo-no-flame.
+        name: mentionName(f.name),
         dataUrl: await readAsDataUrl(f),
       }))
     );

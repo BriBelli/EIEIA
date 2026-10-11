@@ -66,6 +66,8 @@ export async function POST(req: Request) {
     references?: string[];
     /** Index-aligned with `references` — what each image is FOR (character / style / object / general). */
     reference_roles?: string[];
+    /** Aligned with `references` — the handle the user can `@`-mention the upload by. */
+    reference_names?: string[];
     reference_asset_ids?: (string | null)[];
     thread_id?: string;
     user_id?: string;
@@ -92,9 +94,11 @@ export async function POST(req: Request) {
   // an existing asset is LINKED (real lineage) instead of re-persisted as a duplicate.
   const rawRefIds = Array.isArray(body.reference_asset_ids) ? body.reference_asset_ids : [];
   const rawRefRoles = Array.isArray(body.reference_roles) ? body.reference_roles : [];
+  const rawRefNames = Array.isArray(body.reference_names) ? body.reference_names : [];
   const refPairs = (Array.isArray(body.references) ? body.references : [])
     .map((url, i) => ({
       url: typeof url === 'string' ? url.trim() : '',
+      name: typeof rawRefNames[i] === 'string' ? (rawRefNames[i] as string).trim().slice(0, 80) : '',
       assetId: typeof rawRefIds[i] === 'string' && (rawRefIds[i] as string).trim() ? (rawRefIds[i] as string) : null,
       // What this image is FOR — routed to the model's real input channel downstream.
       role: typeof rawRefRoles[i] === 'string' ? (rawRefRoles[i] as string) : 'general',
@@ -300,6 +304,8 @@ export async function POST(req: Request) {
               thread_id: threadId,
               interaction_id: interactionId,
               url: refStored.url,
+              // Named, so it can be `@`-mentioned later.
+              ...(pair.name ? { title: pair.name } : {}),
               index: i,
             };
             await db.put(refAsset);

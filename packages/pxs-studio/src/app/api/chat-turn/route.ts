@@ -98,6 +98,8 @@ export async function POST(req: Request) {
     section?: string;
     references?: string[];
     reference_asset_ids?: (string | null)[];
+    /** Aligned with `references` — the handle the user can `@`-mention the upload by. */
+    reference_names?: string[];
     fan?: FanConfigInput;
   };
   try {
@@ -207,6 +209,7 @@ export async function POST(req: Request) {
     ? body.references.filter((r): r is string => typeof r === 'string' && r.length > 0)
     : [];
   const referenceAssetIds = Array.isArray(body.reference_asset_ids) ? body.reference_asset_ids : [];
+  const referenceNames = Array.isArray(body.reference_names) ? body.reference_names : [];
   for (let i = 0; i < references.length; i++) {
     if (referenceAssetIds[i]) continue; // existing saved asset — no duplicate row
     // The user's OWN attachment is their material; it must outlive the turn like anything else.
@@ -226,6 +229,8 @@ export async function POST(req: Request) {
         interaction_id: interactionId,
         url: refStored.url,
         index: i,
+        // Named, so it can be `@`-mentioned later. An untitled upload is unaddressable.
+        ...(typeof referenceNames[i] === 'string' && referenceNames[i]!.trim() ? { title: referenceNames[i]!.trim().slice(0, 80) } : {}),
       })
       .catch(() => {});
   }
