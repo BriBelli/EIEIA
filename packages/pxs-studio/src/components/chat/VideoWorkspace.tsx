@@ -15,9 +15,9 @@
  *   a role) → Camera (framing). Nothing about MOTION lives here — motion is per segment, on the canvas.
  * Right = AGENT (the same conversation + composer as everywhere else).
  *
- * Video is for ONE clip. A brief that needs several shots in order is a FILM: the agent says so and
- * the work moves to the Film section (docs/pr-plan/VIDEO-SURFACE.md). If a sequence plan lands here
- * anyway (a reload, an old thread), the center says where it lives and offers the way there.
+ * A VIDEO IS ONE CONTINUOUS PIECE — anchored shots in one scene are still one video and render
+ * here, chained. Film is for STITCHING distinct videos. The only signal toward Film is length: a
+ * plan that runs long as one piece gets a note, never a redirect (docs/pr-plan/VIDEO-SURFACE.md).
  *
  * Reuses ChatView's injected panel chrome (.pxs-agent-head / .pxs-resize), so it renders inside ChatView.
  * ───────────────────────────────────────────────────────────────────────────── */
@@ -32,6 +32,7 @@ import { planFrames, framesToRequest, type ShotFrame } from '../../lib/engine/sh
 // MEDIA_MODELS is pure and is all the canvas needs.
 import { MEDIA_MODELS } from '../../lib/engine/media-registry';
 import { useChatTurnsStore, THREAD_STORAGE_KEY } from '../../store/chat-turns-store';
+import { ChainPanel } from './ChainPanel';
 
 /** Framing — where the camera IS. Motion (how it moves) is written per segment on the canvas. */
 const FRAMINGS = ['side profile', 'front three-quarter', 'rear three-quarter', 'low angle', 'high angle', 'wide', 'medium', 'close-up', 'drone / aerial', 'POV'];
@@ -151,7 +152,7 @@ export interface VideoWorkspaceProps {
     modelId?: string;
     media?: string;
     /** A SEQUENCE — present when the brief is several shots in order. That is Film's work, not Video's. */
-    beats?: { prompt: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string }[];
+    beats?: { prompt: string; durationSec?: number; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[]; endFrame?: string; startFrame?: string }[];
   } | null;
   /** Live part values (the agent edits these as you talk to it). */
   planValues?: Record<string, string>;
@@ -221,6 +222,16 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     const next: ShotFrame[] = [];
     for (const [i, r] of (sh.references ?? []).entries()) next.push({ id: `agent-ref-${i}`, slot: 'reference', url: r });
     if (next.length > 0) setFrames(next);
+    // An ANCHORED plan from the agent fills the editor: the stills in order, a gap per shot.
+    const planned = plan?.beats ?? [];
+    if (anchors.length === 0 && planned.length >= 1 && planned.every((b) => b.startFrame)) {
+      const urls: string[] = [];
+      for (const b of planned) { if (b.startFrame && urls[urls.length - 1] !== b.startFrame) urls.push(b.startFrame); if (b.endFrame && urls[urls.length - 1] !== b.endFrame) urls.push(b.endFrame); }
+      setAnchors(urls.map((u, i) => ({ id: `agent-anchor-${i}`, url: u })));
+      setGaps(planned.map((b) => ({ prompt: b.prompt, durationSec: Math.max(2, Math.round(b.durationSec ?? 5)) })));
+      setView('editor');
+      return;
+    }
     // The pinned stills become the editor's anchors, in time order.
     if (anchors.length === 0) {
       const pinned = [
@@ -234,7 +245,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plan?.shot?.startFrame, plan?.shot?.endFrame, plan?.shot?.keyframes, plan?.shot?.references]);
+  }, [plan?.shot?.startFrame, plan?.shot?.endFrame, plan?.shot?.keyframes, plan?.shot?.references, plan?.beats]);
 
   const references = frames.filter((f) => f.slot === 'reference');
   const refOffer = framePlan?.offers.find((o) => o.slot === 'reference');
@@ -455,7 +466,11 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     [threadId],
   );
 
-  const isSequence = !!plan?.beats && plan.beats.length >= 2;
+  // Shots the agent planned WITHOUT anchors render here as a chain. Anchored ones went to the editor.
+  const plannedShots = plan?.beats && plan.beats.length >= 2 && !plan.beats.every((b) => b.startFrame) ? plan.beats : null;
+  const plannedSec = (plan?.beats ?? []).reduce((t, b) => t + (b.durationSec ?? 5), 0);
+  // Long for ONE piece — the honest signal toward Film. A note, never a redirect.
+  const runsLong = plannedSec > 30 || (anchors.length >= 2 && gaps.slice(0, anchors.length - 1).reduce((t, g) => t + g.durationSec, 0) > 30);
 
   // ── Panel chrome ──────────────────────────────────────────────────────────────────────────────
   const [builderOpen, setBuilderOpen] = useState(true);
@@ -510,17 +525,33 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
           </div>
         </div>
 
-        {isSequence ? (
+        {runsLong ? (
           <div className="pxv-notice">
             <Icon name="info" size={15} />
-            <span>This brief is a sequence of {plan!.beats!.length} shots — that belongs in Film. Video makes one clip at a time.</span>
-            <button type="button" className="pxv-chip" data-on="true" onClick={() => setActiveMedium('film')}>
-              Open in Film <Icon name="arrow-right" size={13} />
+            <span>This runs past 30 seconds as one piece. Long videos drift — consider making it as shorter videos and joining them in Film.</span>
+            <button type="button" className="pxv-chip" onClick={() => setActiveMedium('film')}>
+              Film <Icon name="arrow-right" size={13} />
             </button>
           </div>
         ) : null}
 
-        {view === 'editor' ? (
+        {plannedShots ? (
+          <div className="pxv-board-scroll">
+            <div style={{ maxWidth: 880 }}>
+              <ChainPanel
+                beats={plannedShots}
+                modelId={model?.id ?? plan?.modelId ?? 'seedance-2.5'}
+                resolution={plan?.shot?.resolution}
+                aspectRatio={plan?.shot?.aspectRatio}
+                audio={audio && !!model?.video?.nativeAudio}
+                threadId={threadId ?? undefined}
+                startFrame={plan?.shot?.startFrame}
+                references={references.map((r) => r.url)}
+                onClip={() => setClips((c) => [...c, { url: '', modelLabel: '' }])}
+              />
+            </div>
+          </div>
+        ) : view === 'editor' ? (
           <div className="pxv-board-scroll">
             <AnchorEditor
               anchors={anchors}

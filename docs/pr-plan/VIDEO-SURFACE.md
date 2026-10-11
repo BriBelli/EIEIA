@@ -77,6 +77,12 @@ The agent box accepts `@plate at 0:04`.
   `startFrame`/`endFrame` set to the stills' urls. The one-clip card strip (mid-frames + per-segment
   camera moves) is removed — it was a weaker version of this.
 
+### 6. Segments don't make a film; length does *(done 2026-10-11)*
+- Brian: a fight scene with five anchors is still ONE video. Film is for STITCHING distinct videos.
+  Sending every multi-shot plan to Film would push everyone there for everything.
+- No auto-redirect. The agent's shots render in Video; an anchored plan fills the Editor (stills +
+  a gap per shot). The one signal toward Film is a soft note when a piece runs past ~30s.
+
 ## Out of scope
 
 - Multi-track / layered timeline, audio tracks, titles, color — a later advanced view.
