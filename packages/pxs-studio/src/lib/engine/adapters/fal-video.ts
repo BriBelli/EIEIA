@@ -312,12 +312,27 @@ function providerMessage(body: string): string | undefined {
     const j = JSON.parse(body) as { detail?: unknown; message?: unknown; error?: unknown };
     const d = j.detail ?? j.message ?? j.error;
     if (typeof d === 'string') return d;
+    // fal's validation errors are a list of { loc, msg } — the sentence is `msg`, the field is the
+    // last `loc`. "Image dimensions are too small (frontal_image_url)" beats a JSON dump.
+    if (Array.isArray(d)) {
+      const lines = d
+        .map((e) => {
+          const o = (e ?? {}) as { msg?: unknown; loc?: unknown[] };
+          const field = Array.isArray(o.loc) ? String(o.loc[o.loc.length - 1] ?? '') : '';
+          return typeof o.msg === 'string' ? `${o.msg}${field && field !== 'body' ? ` (${field})` : ''}` : '';
+        })
+        .filter(Boolean);
+      if (lines.length) return lines.join('; ').slice(0, 300);
+    }
     if (d) return JSON.stringify(d).slice(0, 220);
   } catch {
     /* not JSON — fall through to the raw text */
   }
   return body.slice(0, 220);
 }
+
+/** Exposed for tests only. */
+export const providerMessageForTest = providerMessage;
 
 type Submitted = { request_id?: string; status_url?: string; response_url?: string };
 type JobStatus = { status?: string; queue_position?: number };
@@ -446,7 +461,7 @@ class FalVideoExecutor implements VideoExecutor {
       if (!res.ok) {
         const body = (await res.text().catch(() => '')).slice(0, 300);
         console.warn(`[fal-video] ${path} result ${res.status}: ${body}`);
-        yield { type: 'error', reason: statusFrom(res.status), detail: body || undefined };
+        yield { type: 'error', reason: statusFrom(res.status), detail: providerMessage(body) };
         return;
       }
       result = (await res.json().catch(() => null)) as JobResult | null;
@@ -460,7 +475,7 @@ class FalVideoExecutor implements VideoExecutor {
     // 'bad_request' and the actual message ("multi_prompt[0] should be an object") was discarded.
     const failure = (result as { detail?: unknown } | null)?.detail;
     if (failure) {
-      const detail = (typeof failure === 'string' ? failure : JSON.stringify(failure)).slice(0, 300);
+      const detail = typeof failure === 'string' ? failure.slice(0, 300) : providerMessage(JSON.stringify({ detail: failure })) ?? '';
       // A content-policy rejection is NOT a malformed request, and calling it one sends you hunting
       // for an adapter bug. Seen live: Seedance refusing its own GENERATED AUDIO as a potential
       // copyright violation — nothing wrong with the request at all.

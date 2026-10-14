@@ -218,3 +218,10 @@ test('Seedance names each reference with its words in the legend', () => {
   const { input } = planFalRequest({ ...base, references: ['a.png', 'b.png'], referenceNotes: ['the driver', ''] }, 'bytedance/seedance-2.5', 'seedance');
   assert.match(String(input.prompt), /@Image1 \(the driver\), @Image2\./);
 });
+
+test("fal's validation list becomes a sentence, with the field — not a JSON dump", async () => {
+  const { providerMessageForTest } = await import('../adapters/fal-video');
+  const body = JSON.stringify({ detail: [{ loc: ['body', 'frontal_image_url'], msg: 'Image dimensions are too small. Minimum dimensions are 300x300 pixels.', type: 'image_too_small' }] });
+  assert.equal(providerMessageForTest(body), 'Image dimensions are too small. Minimum dimensions are 300x300 pixels. (frontal_image_url)');
+  assert.equal(providerMessageForTest(JSON.stringify({ detail: 'plain' })), 'plain');
+});

@@ -282,16 +282,39 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
   const references = frames.filter((f) => f.slot === 'reference');
   const refOffer = framePlan?.offers.find((o) => o.slot === 'reference');
   const refFileRef = useRef<HTMLInputElement | null>(null);
+  /**
+   * Providers reject small reference images (fal: under 300×300). A refused render is the worst
+   * place to learn that, so a reference is measured when it is added: under the floor it is
+   * upscaled to 512 on its short side, the card says so, and the user can replace it with a bigger
+   * one. Upscaling is honest about what it is — a sharper original is always better.
+   */
+  const REF_MIN = 300;
+  const [refSmall, setRefSmall] = useState<Record<string, string>>({});
   const addReferences = (files: FileList | null) => {
     if (!files || !refOffer) return;
     const room = refOffer.capacity - references.length;
     Array.from(files).slice(0, Math.max(0, room)).forEach((file) => {
       const reader = new FileReader();
       reader.onload = () => {
-        const url = typeof reader.result === 'string' ? reader.result : '';
-        if (!url) return;
+        const src = typeof reader.result === 'string' ? reader.result : '';
+        if (!src) return;
         const id = `ref-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        setFrames((prev) => [...prev, { id, slot: 'reference', url }]);
+        const img = new Image();
+        img.onload = () => {
+          let url = src;
+          if (img.naturalWidth < REF_MIN || img.naturalHeight < REF_MIN) {
+            const scale = 512 / Math.min(img.naturalWidth, img.naturalHeight);
+            const c = document.createElement('canvas');
+            c.width = Math.round(img.naturalWidth * scale);
+            c.height = Math.round(img.naturalHeight * scale);
+            const ctx = c.getContext('2d');
+            if (ctx) { ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, 0, 0, c.width, c.height); url = c.toDataURL('image/png'); }
+            setRefSmall((m) => ({ ...m, [id]: `${img.naturalWidth}×${img.naturalHeight} — upscaled to ${c.width}×${c.height}. A sharper original would hold identity better.` }));
+          }
+          setFrames((prev) => [...prev, { id, slot: 'reference', url }]);
+        };
+        img.onerror = () => setFrames((prev) => [...prev, { id, slot: 'reference', url: src }]);
+        img.src = src;
       };
       reader.readAsDataURL(file);
     });
@@ -768,6 +791,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
                     <option value="">What is it?</option>
                     {REF_ROLES.map((role) => <option key={role.id} value={role.id}>{role.label}</option>)}
                   </select>
+                  {refSmall[r.id ?? ''] ? <div className="pxv-why" style={{ color: 'var(--a2ui-warning, #d29922)' }}>{refSmall[r.id ?? '']}</div> : null}
                   <textarea
                     className="pxv-ref-note"
                     value={refNotes[r.id ?? ''] ?? ''}
