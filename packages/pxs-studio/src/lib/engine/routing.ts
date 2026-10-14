@@ -51,6 +51,8 @@ export interface RoutingRequest {
   /** Index-aligned with `references` — the ROLE each image plays ('character' | 'style' | 'object' |
    *  'general'). Drives which of the model's real input channels each one is sent to. */
   referenceRoles?: string[];
+  /** Index-aligned with `references` — what each one is, in words (video). */
+  referenceNotes?: string[];
   /** True when the request edits/composes input images. */
   editing?: boolean;
   /** What this brief NEEDS on each content axis. Gate 1 benches any model whose researched ceiling

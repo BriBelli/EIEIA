@@ -205,6 +205,8 @@ export interface VideoRoutingRequest {
   timeline?: { atSec: number; note: string }[];
   /** Images guiding the whole clip (character/style/objects), not a moment in it. */
   references?: string[];
+  /** Index-aligned with `references` — what each one is, in words. */
+  referenceNotes?: string[];
   /** Reference clips and audio, for models that take them. */
   videoRefs?: string[];
   audioRefs?: string[];

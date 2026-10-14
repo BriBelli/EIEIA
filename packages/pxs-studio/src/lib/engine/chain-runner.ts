@@ -29,11 +29,13 @@ export interface ChainRunInput {
    * shot opens on. The distinction matters: a reference showing the subject mid-action (flames
    * already lit, a door already open) would, as a startFrame, make the sequence BEGIN there.
    *
-   * These reach beat 1 only. From beat 2 on, the model's image slot is taken by the bridging frame,
-   * which is the stronger continuity signal anyway — it carries the subject forward as it actually
-   * looked a moment ago rather than as a separate picture of it.
+   * They ride with EVERY shot. A reference is identity — the driver, the car — and identity has to
+   * be held in shot 3 as much as in shot 1; the opening still of a bridged shot carries the subject
+   * forward as it looked a moment ago, the reference says what it must still look like.
    */
   references?: string[];
+  /** Index-aligned with `references`: what each one is, in words. */
+  referenceNotes?: string[];
   /** Remaining budget. The whole chain is priced against it BEFORE the first beat renders. */
   budgetUsd?: number;
   defaultDurationSec?: number;
@@ -83,8 +85,9 @@ export async function* runLiveChain(input: ChainRunInput): AsyncGenerator<ChainE
           keyframes,
           timeline,
           endFrame,
-          // Shot 1 only — see `references` above. A bridged shot already has its opening still.
-          references: !startFrame && index === 0 ? input.references : undefined,
+          // Every shot — see `references` above.
+          references: input.references,
+          referenceNotes: input.referenceNotes,
         })) {
           if (ev.type === 'clip') {
             url = ev.clip.url;

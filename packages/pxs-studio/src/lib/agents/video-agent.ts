@@ -237,6 +237,7 @@ export interface VideoAgentTurn {
     keyframes?: { url: string; atSec: number }[];
     timeline?: { atSec: number; note: string }[];
     references?: string[];
+    referenceNotes?: string[];
     videoRefs?: string[];
     audioRefs?: string[];
   };
@@ -266,6 +267,7 @@ export async function* runVideoAgent(frame: VideoAgentFrame, turn: VideoAgentTur
     keyframes: turn.shot?.keyframes,
     timeline: turn.shot?.timeline,
     references: turn.shot?.references,
+    referenceNotes: turn.shot?.referenceNotes,
     videoRefs: turn.shot?.videoRefs,
     audioRefs: turn.shot?.audioRefs,
     referenceCount: turn.shot?.references?.length,

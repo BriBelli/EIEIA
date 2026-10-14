@@ -241,10 +241,13 @@ export function framesToRequest(frames: ShotFrame[]): {
   keyframes?: { url: string; atSec: number }[];
   timeline?: { atSec: number; note: string }[];
   references?: string[];
+  referenceNotes?: string[];
 } {
   const start = frames.find((f) => f.slot === 'start')?.url || undefined;
   const end = frames.find((f) => f.slot === 'end')?.url || undefined;
-  const references = frames.filter((f) => f.slot === 'reference').map((f) => f.url);
+  const refFrames = frames.filter((f) => f.slot === 'reference');
+  const references = refFrames.map((f) => f.url);
+  const referenceNotes = refFrames.map((f) => (f.note ?? '').trim());
   const keyframes = frames
     .filter((f) => f.slot === 'key' && !!f.url && typeof f.atSec === 'number')
     .map((f) => ({ url: f.url, atSec: f.atSec as number }))
@@ -261,5 +264,6 @@ export function framesToRequest(frames: ShotFrame[]): {
     ...(keyframes.length > 0 ? { keyframes } : {}),
     ...(timeline.length > 0 ? { timeline } : {}),
     ...(references.length > 0 ? { references } : {}),
+    ...(referenceNotes.some(Boolean) ? { referenceNotes } : {}),
   };
 }

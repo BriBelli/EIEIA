@@ -49,6 +49,7 @@ export async function POST(req: Request) {
       keyframes?: { url: string; atSec: number }[];
       timeline?: { atSec: number; note: string }[];
       references?: string[];
+      referenceNotes?: string[];
     };
     /**
      * APPROVED CHAIN — the user saw the agent's proposed beats and the price, and said go. Present

@@ -385,6 +385,7 @@ export interface Job extends BaseRecord {
     audio?: boolean;
     startFrame?: string;
     references?: string[];
+    referenceNotes?: string[];
     budgetUsd?: number;
     defaultDurationSec?: number;
   };

@@ -79,6 +79,7 @@ export async function runVideoJob(repo: Repository, job: Job): Promise<void> {
       audio: job.spec.audio,
       startFrame,
       references: job.spec.references,
+      referenceNotes: job.spec.referenceNotes,
       budgetUsd: job.spec.budgetUsd,
       defaultDurationSec: job.spec.defaultDurationSec,
     })) {

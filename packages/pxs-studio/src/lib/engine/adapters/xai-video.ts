@@ -83,8 +83,9 @@ export async function planXaiVideo(
   if (refs.length) {
     body.reference_images = refs;
     const offset = first ? 1 : 0;
-    const tags = refs.map((_, i) => `<IMAGE_${i + offset}>`).join(', ');
-    body.prompt = `${req.prompt}\n\nReferences ${tags}: the same subject(s) in every frame — identical face, hair, wardrobe and vehicle throughout.`;
+    const notes = req.referenceNotes ?? [];
+    const tags = refs.map((_, i) => `<IMAGE_${i + offset}>${notes[i] ? ` is ${notes[i]}` : ''}`).join('; ');
+    body.prompt = `${req.prompt}\n\n${tags}. Keep each exactly as shown in every frame — identical face, hair, wardrobe and vehicle throughout.`;
   }
   return body;
 }

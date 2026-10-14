@@ -205,8 +205,16 @@ test('Kling LANDS on the end frame — the anchored "lands on" still is sent, no
   assert.equal(input.end_image_url, 'https://x/b.png');
 });
 
-test('Kling locks identity: references become an element, addressed in the prompt', () => {
-  const { input } = planFalRequest({ ...base, startFrame: 'https://x/a.png', references: ['https://x/face.png', 'https://x/side.png'] }, KLING, 'kling');
-  assert.deepEqual(input.elements, [{ frontal_image_url: 'https://x/face.png', reference_image_urls: ['https://x/side.png'] }]);
-  assert.match(String(input.prompt), /@Element1/);
+test('Kling locks identity: one element per reference, each named with its own words', () => {
+  const { input } = planFalRequest({ ...base, startFrame: 'https://x/a.png', references: ['https://x/face.png', 'https://x/car.png'], referenceNotes: ['character: the driver, short dark hair, no glasses', 'object: the car'] }, KLING, 'kling');
+  assert.deepEqual(input.elements, [
+    { frontal_image_url: 'https://x/face.png', reference_image_urls: ['https://x/face.png'] },
+    { frontal_image_url: 'https://x/car.png', reference_image_urls: ['https://x/car.png'] },
+  ]);
+  assert.match(String(input.prompt), /@Element1 is character: the driver, short dark hair, no glasses; @Element2 is object: the car/);
+});
+
+test('Seedance names each reference with its words in the legend', () => {
+  const { input } = planFalRequest({ ...base, references: ['a.png', 'b.png'], referenceNotes: ['the driver', ''] }, 'bytedance/seedance-2.5', 'seedance');
+  assert.match(String(input.prompt), /@Image1 \(the driver\), @Image2\./);
 });

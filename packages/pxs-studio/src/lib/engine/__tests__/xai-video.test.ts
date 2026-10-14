@@ -21,7 +21,9 @@ test('mid-clip stills land inside the clip on a 1/3s grid; out-of-range ones are
 test('references are tagged after the first frame (<IMAGE_1>…) and the prompt holds identity', async () => {
   const b = await planXaiVideo({ ...base, startFrame: 'a', references: ['face', 'car'] }, id);
   assert.deepEqual(b.reference_images, [{ url: 'face' }, { url: 'car' }]);
-  assert.match(String(b.prompt), /<IMAGE_1>, <IMAGE_2>/);
+  assert.match(String(b.prompt), /<IMAGE_1>; <IMAGE_2>/);
+  const n = await planXaiVideo({ ...base, startFrame: 'a', references: ['face'], referenceNotes: ['the driver, no glasses'] }, id);
+  assert.match(String(n.prompt), /<IMAGE_1> is the driver, no glasses/);
   assert.match(String(b.prompt), /identical face/);
 });
 

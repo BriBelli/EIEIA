@@ -137,12 +137,14 @@ const CSS = `
 
 /* References — the tray, each with what it is FOR. */
 .pxv-refs { display: flex; flex-wrap: wrap; gap: var(--a2ui-space-3); }
-.pxv-ref { width: 112px; display: flex; flex-direction: column; gap: 6px; }
+.pxv-ref { width: 150px; display: flex; flex-direction: column; gap: 6px; }
 .pxv-ref-img { position: relative; aspect-ratio: 1; border-radius: var(--a2ui-radius-md); overflow: hidden; border: 1px solid var(--pxs-border-subtle); background: var(--a2ui-bg-tertiary); }
 .pxv-ref-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pxv-ref-x { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border: none; border-radius: 999px; background: rgba(0,0,0,0.65); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .pxv-ref select { width: 100%; padding: 4px 6px; border-radius: 6px; font: inherit; font-size: 11px; background: var(--a2ui-bg-tertiary); color: var(--a2ui-text-primary); border: 1px solid var(--pxs-border-subtle); }
-.pxv-ref-add { width: 112px; aspect-ratio: 1; border-radius: var(--a2ui-radius-md); border: 1px dashed var(--a2ui-border-default); background: none; color: var(--a2ui-text-tertiary);
+.pxv-ref-note { width: 100%; min-height: 54px; resize: vertical; padding: 6px 8px; border-radius: 6px; font: inherit; font-size: 11px; line-height: 1.4; background: var(--a2ui-bg-tertiary); color: var(--a2ui-text-primary); border: 1px solid var(--pxs-border-subtle); }
+.pxv-ref-note:focus { outline: none; border-color: var(--a2ui-accent); }
+.pxv-ref-add { width: 150px; aspect-ratio: 1; border-radius: var(--a2ui-radius-md); border: 1px dashed var(--a2ui-border-default); background: none; color: var(--a2ui-text-tertiary);
   cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-family: var(--a2ui-font-family); font-size: var(--a2ui-text-xs); }
 .pxv-ref-add:hover:not(:disabled) { border-color: var(--a2ui-accent); color: var(--a2ui-text-primary); }
 .pxv-ref-add:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -214,6 +216,10 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
   const endOffer = framePlan?.offers.find((o) => o.slot === 'end');
   /** What each reference is FOR, by frame id. */
   const [refRoles, setRefRoles] = useState<Record<string, string>>({});
+  /** What each reference IS, in the user's words, by frame id. */
+  const [refNotes, setRefNotes] = useState<Record<string, string>>({});
+  /** "Character: the driver, short dark hair, no glasses" — the role as a prefix when there is one. */
+  const describeRef = (id: string) => [REF_ROLES.find((r) => r.id === refRoles[id])?.label.toLowerCase(), refNotes[id]?.trim()].filter(Boolean).join(': ');
   const [framing, setFraming] = useState('');
   const [framingText, setFramingText] = useState('');
 
@@ -304,13 +310,13 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
    */
   const composeRequest = () => {
     const framingWords = [framing, framingText.trim()].filter(Boolean).join(', ');
-    const roleWords = references
-      .map((r, i) => (refRoles[r.id ?? ''] ? `@Image${i + 1} is the ${refRoles[r.id ?? '']}` : ''))
-      .filter(Boolean)
-      .join('; ');
-    const prompt = [scene.trim(), framingWords ? `Camera: ${framingWords}.` : '', roleWords ? `References: ${roleWords}.` : ''].filter(Boolean).join(' ');
-    const req = framesToRequest(frames);
-    return { prompt, shot: req, framingWords, roleWords };
+    const prompt = [scene.trim(), framingWords ? `Camera: ${framingWords}.` : ''].filter(Boolean).join(' ');
+    // Each reference's words ride on the request, index-aligned — the adapter addresses it in the
+    // model's own syntax. Never written as @ImageN here: that is Seedance's syntax, and on Kling it
+    // was a reference index pointing at nothing.
+    const referenceNotes = references.map((r) => describeRef(r.id ?? ''));
+    const req = { ...framesToRequest(frames), ...(referenceNotes.some(Boolean) ? { referenceNotes } : {}) };
+    return { prompt, shot: req, framingWords, referenceNotes };
   };
 
   /**
@@ -337,8 +343,8 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
    */
   async function renderAnchored() {
     if (!model || anchors.length < 2) return;
-    const { framingWords, roleWords } = composeRequest();
-    const tail = [scene.trim(), framingWords ? `Camera: ${framingWords}.` : '', roleWords ? `References: ${roleWords}.` : ''].filter(Boolean).join(' ');
+    const { framingWords, referenceNotes } = composeRequest();
+    const tail = [scene.trim(), framingWords ? `Camera: ${framingWords}.` : ''].filter(Boolean).join(' ');
     const beats = gaps.slice(0, anchors.length - 1).map((g, i) => ({
       prompt: [g.prompt.trim(), tail].filter(Boolean).join(' ') || tail || `From image ${i + 1} to image ${i + 2}.`,
       durationSec: g.durationSec,
@@ -367,6 +373,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
           modelId: model.id,
           audio: audio && !!model.video?.nativeAudio,
           references: references.map((r) => r.url),
+          ...(referenceNotes.some(Boolean) ? { referenceNotes } : {}),
           thread_id: threadId ?? undefined,
         }),
       });
@@ -758,9 +765,16 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
                     </button>
                   </div>
                   <select value={refRoles[r.id ?? ''] ?? ''} onChange={(e) => setRefRoles((m) => ({ ...m, [r.id ?? '']: e.target.value }))} aria-label={`What reference ${i + 1} is for`}>
-                    <option value="">What is it for?</option>
+                    <option value="">What is it?</option>
                     {REF_ROLES.map((role) => <option key={role.id} value={role.id}>{role.label}</option>)}
                   </select>
+                  <textarea
+                    className="pxv-ref-note"
+                    value={refNotes[r.id ?? ''] ?? ''}
+                    placeholder="Who or what this is — the driver, short dark hair, no glasses"
+                    onChange={(e) => setRefNotes((m) => ({ ...m, [r.id ?? '']: e.target.value }))}
+                    aria-label={`Describe reference ${i + 1}`}
+                  />
                 </div>
               ))}
               <button

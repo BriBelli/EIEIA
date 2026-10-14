@@ -125,6 +125,8 @@ function planHappyHorse(req: VideoRequest, family: string): { path: string; inpu
   }
   if (req.references && req.references.length > 0) {
     input.image_urls = req.references.slice(0, HH_MAX_REFERENCES);
+    const notes = (req.referenceNotes ?? []).slice(0, HH_MAX_REFERENCES).map((n, i) => (n ? `image ${i + 1}: ${n}` : '')).filter(Boolean);
+    if (notes.length) input.prompt = `${req.prompt}\n\nReferences — ${notes.join('; ')}. Keep each exactly as shown.`;
     return { path: `${family}/reference-to-video`, input };
   }
   return { path: `${family}/text-to-video`, input };
@@ -161,11 +163,14 @@ function planKling(req: VideoRequest, family: string): { path: string; input: Re
   // first second it can see it and then re-imagines the person: hair grows, glasses appear. The
   // first reference is the frontal view; up to three more are its other angles. (fal schema,
   // verified live 2026-10-13.)
-  const refs = (req.references ?? []).filter(Boolean);
+  const refs = (req.references ?? []).filter(Boolean).slice(0, 4);
   if (refs.length > 0) {
-    input.elements = [{ frontal_image_url: refs[0], reference_image_urls: (refs.length > 1 ? refs.slice(1, 4) : [refs[0]]) }];
-    if (typeof input.prompt === 'string' && !/@Element1/.test(input.prompt)) {
-      input.prompt = `${input.prompt}\n\n@Element1 is the same person/subject throughout — identical face, hair, clothing in every frame.`;
+    // One ELEMENT per reference — the driver, the car — each addressed by name with its own words.
+    input.elements = refs.map((url) => ({ frontal_image_url: url, reference_image_urls: [url] }));
+    const notes = req.referenceNotes ?? [];
+    const legend = refs.map((_, i) => `@Element${i + 1}${notes[i] ? ` is ${notes[i]}` : ''}`).join('; ');
+    if (typeof input.prompt === 'string') {
+      input.prompt = `${input.prompt}\n\n${legend}. Keep each exactly as shown in every frame — identical face, hair, wardrobe, vehicle.`;
     }
   }
   // START → END. Kling 3 lands on an end frame (`end_image_url`). This used to be dropped here,
@@ -253,7 +258,7 @@ function planSeedance(req: VideoRequest, family: string): { path: string; input:
     if (images.length) input.image_urls = images;
     if (videos.length) input.video_urls = videos;
     if (audio.length) input.audio_urls = audio;
-    input.prompt = `${req.prompt}${seedanceLegend(images.length, videos.length, audio.length)}`;
+    input.prompt = `${req.prompt}${seedanceLegend(images.length, videos.length, audio.length, req.referenceNotes ?? [])}`;
     return { path: `${family}/reference-to-video`, input };
   }
   return { path: `${family}/text-to-video`, input };
@@ -291,9 +296,9 @@ export function fmtClock(sec: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-export function seedanceLegend(images: number, videos: number, audio: number): string {
+export function seedanceLegend(images: number, videos: number, audio: number, notes: string[] = []): string {
   const parts: string[] = [];
-  for (let i = 1; i <= images; i++) parts.push(`@Image${i}`);
+  for (let i = 1; i <= images; i++) parts.push(notes[i - 1] ? `@Image${i} (${notes[i - 1]})` : `@Image${i}`);
   for (let i = 1; i <= videos; i++) parts.push(`@Video${i}`);
   for (let i = 1; i <= audio; i++) parts.push(`@Audio${i}`);
   if (parts.length === 0) return '';

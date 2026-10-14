@@ -54,6 +54,12 @@ export interface VideoRequest {
   /** Reference images guiding the whole clip (character/style/objects), NOT frames. */
   references?: string[];
   /**
+   * Index-aligned with `references`: what each one IS — "the driver: short dark hair, no glasses",
+   * "the car", "the look". Several references with no words are a guess for the model; with words
+   * each is addressed by name in that model's own syntax (@Element1 · @Image1 · <IMAGE_1>).
+   */
+  referenceNotes?: string[];
+  /**
    * Reference CLIPS and AUDIO — motion and sound to guide the render, not just stills.
    *
    * Some models take far more than pictures: Seedance 2.0 accepts 9 images + 3 clips + 3 audio

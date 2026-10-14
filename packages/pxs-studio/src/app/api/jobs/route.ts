@@ -61,6 +61,7 @@ export async function POST(req: Request) {
     keyframes?: { url: string; atSec: number }[];
     timeline?: { atSec: number; note: string }[];
     references?: string[];
+    referenceNotes?: string[];
     durationSec?: number;
   };
 
@@ -143,6 +144,7 @@ export async function POST(req: Request) {
         audio: body.audio,
         startFrame: body.startFrame,
         references: body.references,
+        referenceNotes: body.referenceNotes,
         budgetUsd: remainingUsd,
         defaultDurationSec: body.durationSec,
       },

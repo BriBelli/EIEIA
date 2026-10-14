@@ -155,6 +155,7 @@ export async function* coordinateVideo(
           keyframes: req.keyframes,
           timeline: req.timeline,
           references: req.references,
+          referenceNotes: req.referenceNotes,
           videoRefs: req.videoRefs,
           audioRefs: req.audioRefs,
         });
