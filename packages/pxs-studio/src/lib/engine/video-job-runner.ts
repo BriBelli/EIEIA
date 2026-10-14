@@ -80,6 +80,13 @@ export async function runVideoJob(repo: Repository, job: Job): Promise<void> {
       startFrame,
       references: job.spec.references,
       referenceNotes: job.spec.referenceNotes,
+      // The provider's own progress, written to the job so the tile says "Queued at fal · position
+      // 12" instead of a bar that fills up on a guess.
+      onStage: (stage) => {
+        void updateJob(repo, job.id, {
+          progress: { ...job.progress, beatIndex: produced, stage: `Shot ${produced + 1} of ${job.progress.totalBeats} · ${stage}` },
+        }).catch(() => {});
+      },
       budgetUsd: job.spec.budgetUsd,
       defaultDurationSec: job.spec.defaultDurationSec,
     })) {

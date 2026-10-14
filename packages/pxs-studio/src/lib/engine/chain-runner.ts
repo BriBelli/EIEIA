@@ -17,6 +17,8 @@ import { estimateVideoCost } from './video-cost';
 import { MEDIA_MODELS, type MediaModel } from './media-registry';
 
 export interface ChainRunInput {
+  /** Provider progress for the shot in flight ("Queued at fal · position 12") — shown live. */
+  onStage?: (stage: string) => void;
   beats: ChainBeat[];
   modelId: string;
   resolution?: string;
@@ -97,6 +99,8 @@ export async function* runLiveChain(input: ChainRunInput): AsyncGenerator<ChainE
             costUsd = ev.costUsd ?? 0;
           } else if (ev.type === 'error') {
             reason = ev.detail || ev.reason;
+          } else if (ev.type === 'progress' && ev.stage) {
+            input.onStage?.(ev.stage);
           }
         }
       } catch (err) {

@@ -648,7 +648,8 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
                 <div className="pxv-pending" aria-live="polite">
                   {pending.map((p) => {
                     const sec = p.startedAt ? (now - p.startedAt) / 1000 : 0;
-                    const pct = p.state === 'rendering' ? Math.min(92, (sec / typicalSec) * 100) : 0;
+                    const queued = p.state === 'rendering' && /queued/i.test(stage);
+                    const pct = p.state === 'rendering' && !queued ? Math.min(92, (sec / typicalSec) * 100) : 0;
                     return (
                       <div className="pxv-ptile" data-state={p.state} key={p.id}>
                         {p.thumb ? (
@@ -666,9 +667,9 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
                             {p.state === 'queued' ? 'Waiting for the clip before it' : p.state === 'failed' ? 'Did not render' : sec < typicalSec ? (stage && !/^Starting/.test(stage) ? stage : 'Rendering…') : 'Taking longer than usual…'}
                           </span>
                           <span className="pxv-pnote">
-                            {p.state === 'failed' ? p.note : p.state === 'rendering' ? `usually ≈ ${mmss(typicalSec)} on ${model?.label.split('(')[0].trim()}` : 'opens on this image'}
+                            {p.state === 'failed' ? p.note : queued ? 'waiting in the provider\'s queue — the render clock starts when it dequeues' : p.state === 'rendering' ? `usually ≈ ${mmss(typicalSec)} on ${model?.label.split('(')[0].trim()}` : 'opens on this image'}
                           </span>
-                          {p.state === 'rendering' ? <div className="pxv-pbar"><span style={{ width: `${pct}%` }} /></div> : null}
+                          {p.state === 'rendering' && !queued ? <div className="pxv-pbar"><span style={{ width: `${pct}%` }} /></div> : null}
                         </div>
                       </div>
                     );

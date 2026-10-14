@@ -75,7 +75,10 @@ const MAX_VIDEO_REFS = 3;
 const MAX_AUDIO_REFS = 3;
 
 /** How long we wait for one clip before calling it: video is minutes, but not unbounded. */
-const MAX_WAIT_MS = 8 * 60_000;
+/** Generating time before we give up — queue time does not count against it. */
+const MAX_WAIT_MS = 15 * 60_000;
+/** Wall-clock ceiling including the queue, so a provider that never dequeues still ends. */
+const MAX_TOTAL_MS = 45 * 60_000;
 const POLL_MS = 3_000;
 
 /** Snap a requested duration onto the enum THIS model actually accepts. */
@@ -403,12 +406,21 @@ class FalVideoExecutor implements VideoExecutor {
     }
     yield { type: 'queued', jobId: submitted.request_id };
 
-    // 2. POLL — report movement so a multi-minute render never looks frozen.
+    // 2. POLL — report movement so a multi-minute render never looks frozen. Time spent IN_QUEUE is
+    // the provider's backlog, not this render, so it does not count toward the render limit — a
+    // slow Friday night at fal must not read as "the render failed".
     const started = Date.now();
+    let generatingSince = 0;
     let lastStage = '';
     for (;;) {
-      if (Date.now() - started > MAX_WAIT_MS) {
-        yield { type: 'error', reason: 'timeout', detail: `no result after ${Math.round(MAX_WAIT_MS / 60000)} minutes` };
+      const generatingFor = generatingSince ? Date.now() - generatingSince : 0;
+      if (generatingFor > MAX_WAIT_MS || Date.now() - started > MAX_TOTAL_MS) {
+        const mins = Math.round((generatingSince ? generatingFor : Date.now() - started) / 60000);
+        yield {
+          type: 'error',
+          reason: 'timeout',
+          detail: `${generatingSince ? 'still generating' : 'still queued'} after ${mins} minutes — fal request ${submitted.request_id} (${submitted.status_url})`,
+        };
         return;
       }
       await new Promise((r) => setTimeout(r, POLL_MS));
@@ -429,9 +441,10 @@ class FalVideoExecutor implements VideoExecutor {
       const state = status?.status ?? '';
       if (state === 'COMPLETED') break;
       if (state === 'IN_QUEUE' || state === 'IN_PROGRESS') {
+        if (state === 'IN_PROGRESS' && !generatingSince) generatingSince = Date.now();
         const stage =
           state === 'IN_QUEUE'
-            ? `Queued${status?.queue_position ? ` · position ${status.queue_position}` : ''}`
+            ? `Queued at fal${status?.queue_position != null ? ` · position ${status.queue_position}` : ''}`
             : 'Generating…';
         if (stage !== lastStage) {
           lastStage = stage;
