@@ -181,8 +181,9 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
                   aria-label={`What happens in clip ${i + 1}`}
                 />
                 <div className="pxa-dur">
-                  <input type="number" min={2} max={maxDurationSec} step={1} value={safeGaps[i]?.durationSec ?? 5} onChange={(e) => setGap(i, { durationSec: Math.max(2, Math.min(maxDurationSec, Math.round(Number(e.target.value) || 5))) })} aria-label={`Length of clip ${i + 1} in seconds`} />
-                  seconds
+                  Duration
+                  <input type="number" min={2} max={maxDurationSec} step={1} value={safeGaps[i]?.durationSec ?? 5} onChange={(e) => setGap(i, { durationSec: Math.max(2, Math.min(maxDurationSec, Math.round(Number(e.target.value) || 5))) })} aria-label={`Duration of clip ${i + 1}`} />
+                  s
                 </div>
               </div>
             ) : null}
