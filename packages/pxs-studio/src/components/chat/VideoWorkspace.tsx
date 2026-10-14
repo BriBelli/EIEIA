@@ -230,7 +230,13 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
    */
   useEffect(() => {
     if (!plan || touched) return;
+    // A multi-shot plan: the Prompt box is SHARED CONTEXT — who, where, the camera's base — and
+    // never what happens. What happens lives in the gaps. Appending the whole brief to every clip
+    // told the cruise clip to downshift and pull away, and it did.
+    const multi = (plan.beats?.length ?? 0) >= 2;
+    const isAction = (p: { id: string; label: string }) => /scene|motion|action|event|beat|audio|sound|timing|what happens/i.test(`${p.id} ${p.label}`);
     const assembled = (plan.parts ?? [])
+      .filter((p) => !multi || !isAction(p))
       .map((p) => (planValues?.[p.id] ?? p.value ?? '').trim())
       .filter(Boolean)
       .join('. ');
@@ -788,12 +794,12 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
 
           {/* PROMPT — written by the agent from the brief; yours to edit. */}
           <div className="pxv-card">
-            <div className="pxv-card-label">Prompt <span className="pxv-card-hint">{plan && !touched ? 'written by the agent' : 'the shot in words'}</span></div>
+            <div className="pxv-card-label">{anchors.length >= 2 ? 'Shared context' : 'Prompt'} <span className="pxv-card-hint">{anchors.length >= 2 ? 'goes with every clip — who, where, the camera. Not what happens.' : plan && !touched ? 'written by the agent' : 'the shot in words'}</span></div>
             <textarea
               className="pxv-textarea"
               value={scene}
               onChange={(e) => { setScene(e.target.value); setTouched(true); }}
-              placeholder="Describe the shot to the agent and it writes this — or write it yourself."
+              placeholder={anchors.length >= 2 ? 'Orange Lamborghini Gallardo Spyder, one driver, elevated freeway at dusk, drone tracking alongside. (What happens goes in each clip.)' : 'Describe the shot to the agent and it writes this — or write it yourself.'}
             />
           </div>
 
