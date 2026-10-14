@@ -64,6 +64,27 @@ const CSS = `
   border-radius: var(--a2ui-radius-md); background: var(--a2ui-bg-secondary); border: 1px solid var(--a2ui-accent); font-size: var(--a2ui-text-sm); color: var(--a2ui-text-primary); }
 .pxv-notice span { flex: 1; }
 
+/* ── RENDERING — a tile per clip the moment Render is pressed. ── */
+.pxv-pending { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--a2ui-space-4); padding: var(--a2ui-space-2) var(--a2ui-space-6) var(--a2ui-space-4); }
+.pxv-ptile { position: relative; aspect-ratio: 16/9; border-radius: var(--a2ui-radius-lg); overflow: hidden; background: var(--a2ui-bg-secondary);
+  box-shadow: 0 0 0 1px var(--pxs-border-subtle); }
+.pxv-ptile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: saturate(0.6) brightness(0.55) blur(1px); transform: scale(1.02); }
+.pxv-ptile[data-state="queued"] img { filter: saturate(0.3) brightness(0.35) blur(2px); }
+.pxv-ptile::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(105deg, transparent 30%, color-mix(in srgb, var(--pxs-brand-secondary) 22%, transparent) 50%, transparent 70%);
+  background-size: 250% 100%; animation: pxv-sweep 2.2s ease-in-out infinite; }
+.pxv-ptile[data-state="queued"]::after, .pxv-ptile[data-state="failed"]::after { animation: none; background: none; }
+@keyframes pxv-sweep { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@media (prefers-reduced-motion: reduce) { .pxv-ptile::after { animation: none; } }
+.pxv-pbody { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; padding: var(--a2ui-space-3); color: #fff; z-index: 1; }
+.pxv-ptop { position: absolute; top: var(--a2ui-space-3); left: var(--a2ui-space-3); right: var(--a2ui-space-3); display: flex; justify-content: space-between; font-size: 11px; z-index: 1; }
+.pxv-pchip { padding: 2px 8px; border-radius: 999px; background: rgba(0,0,0,0.55); backdrop-filter: blur(6px); color: #fff; font-variant-numeric: tabular-nums; }
+.pxv-pstage { font-size: var(--a2ui-text-sm); font-weight: 600; text-shadow: 0 1px 3px rgba(0,0,0,0.6); }
+.pxv-pnote { font-size: 11px; opacity: 0.8; text-shadow: 0 1px 3px rgba(0,0,0,0.6); }
+.pxv-pbar { height: 3px; border-radius: 999px; background: rgba(255,255,255,0.18); overflow: hidden; }
+.pxv-pbar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--pxs-brand-primary), var(--pxs-brand-secondary)); transition: width 1s linear; }
+.pxv-ptile[data-state="failed"] .pxv-pstage { color: var(--a2ui-warning, #f0b429); }
+
 /* ── THE PANEL ── */
 .pxv-builder { position: relative; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0;
   background: var(--a2ui-bg-app); border-left: 1px solid var(--a2ui-border-subtle); }
@@ -293,6 +314,23 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
   };
 
   /**
+   * WHAT IS RENDERING, shown the instant Render is pressed: one tile per clip, its opening image as
+   * the thumbnail, its own state and time. A render that takes minutes must look like it is moving
+   * from the first second — a button that says "Rendering" is not a render process.
+   */
+  type Pending = { id: string; thumb?: string; label: string; state: 'queued' | 'rendering' | 'failed'; startedAt?: number; note?: string };
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (pending.length === 0) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [pending.length]);
+  /** A typical render for this provider — an estimate, labelled as one. Measured: Grok ~40s, fal ~3 min. */
+  const typicalSec = model?.provider === 'xai' ? 45 : 170;
+  const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.max(0, Math.floor(sec % 60))).padStart(2, '0')}`;
+
+  /**
    * THE EDITOR RENDERS AS A CHAIN. Each gap is one shot: it opens on its anchor and lands on the
    * next, with its own words and length. The job outlives this request; the clips land in the grid
    * as they finish and the sequence goes to Film.
@@ -310,6 +348,16 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     }));
     setRendering(true);
     setStage('Starting…');
+    const runId = `run-${Date.now()}`;
+    const startedAt = Date.now();
+    setPending(beats.map((b, i) => ({
+      id: `${runId}-${i}`,
+      thumb: anchors[i]?.url || anchors.find((a) => a.url)?.url,
+      label: `Clip ${i + 1} of ${beats.length} · ${b.durationSec}s`,
+      state: i === 0 ? 'rendering' : 'queued',
+      startedAt: i === 0 ? startedAt : undefined,
+    })));
+    setView('clips');
     try {
       const res = await fetch('/api/jobs', {
         method: 'POST',
@@ -329,24 +377,31 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
         useChatTurnsStore.setState({ threadId: data.threadId });
         try { window.localStorage.setItem(THREAD_STORAGE_KEY, data.threadId); } catch { /* private mode */ }
       }
-      toastManager.success(`Rendering ${beats.length} ${beats.length === 1 ? 'clip' : 'clips'} — they land in Clips as they finish`);
-      setView('clips');
       // Watch the job: refresh the grid as each clip lands; stop when it settles.
       if (jobId) {
         const poll = async () => {
           try {
             const r = await fetch(`/api/jobs/${jobId}`, { cache: 'no-store' });
-            const j = (await r.json()) as { status?: string; progress?: { stage?: string }; clips?: unknown[] };
+            const j = (await r.json()) as { status?: string; progress?: { stage?: string }; clips?: unknown[]; error?: string };
             setStage(j.progress?.stage ?? '');
-            setClips((c) => (j.clips && j.clips.length !== c.length ? Array.from({ length: j.clips!.length }, () => ({ url: '', modelLabel: '' })) : c));
+            const produced = j.clips?.length ?? 0;
+            setClips((c) => (produced !== c.length ? Array.from({ length: produced }, () => ({ url: '', modelLabel: '' })) : c));
+            // Finished clips leave the rendering row (they are in the grid now); the next one starts.
+            setPending((prev) => prev
+              .filter((p) => Number(p.id.split('-').pop()) >= produced)
+              .map((p) => Number(p.id.split('-').pop()) === produced && p.state === 'queued' ? { ...p, state: 'rendering', startedAt: Date.now() } : p));
             if (j.status === 'running' || j.status === 'queued') setTimeout(poll, 3000);
-            else { setRendering(false); setStage(''); }
+            else {
+              setRendering(false); setStage('');
+              setPending((prev) => (j.status === 'done' ? [] : prev.map((p) => ({ ...p, state: 'failed', note: j.error || `Stopped — ${produced} of ${beats.length} rendered and saved` }))));
+            }
           } catch { setTimeout(poll, 5000); }
         };
         void poll();
       } else { setRendering(false); setStage(''); }
     } catch (err) {
-      toastManager.info(err instanceof Error ? err.message : 'The render could not start.');
+      const msg = err instanceof Error ? err.message : 'The render could not start.';
+      setPending((prev) => prev.map((p) => ({ ...p, state: 'failed', note: msg })));
       setRendering(false);
       setStage('');
     }
@@ -360,6 +415,10 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     const t0 = Date.now();
     const ticker = setInterval(() => setElapsed(Math.round((Date.now() - t0) / 1000)), 1000);
     const { prompt, shot } = composeRequest();
+    const pid = `single-${t0}`;
+    setPending([{ id: pid, thumb: shot.startFrame ?? references[0]?.url, label: `${duration}s · ${model.label.split('(')[0].trim()}`, state: 'rendering', startedAt: t0 }]);
+    setView('clips');
+    let failed = '';
     try {
       const res = await fetch('/api/video-agent', {
         method: 'POST',
@@ -395,7 +454,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
           try { evt = JSON.parse(line); } catch { continue; }
           if (evt.type === 'fan_model' && evt.stage) setStage(evt.stage);
           else if (evt.type === 'clip' && evt.url) setClips((c) => [...c, { url: evt.url!, modelLabel: evt.modelLabel ?? '' }]);
-          else if (evt.type === 'gen_error' && evt.message) toastManager.info(evt.message);
+          else if (evt.type === 'gen_error' && evt.message) failed = evt.message;
           // A render from a blank workspace is the project's first act: adopt the thread the route
           // created so the grid, the chat and the next render all land in the same place.
           else if (evt.type === 'done' && evt.thread_id && !threadId) {
@@ -405,11 +464,13 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
         }
       }
     } catch (err) {
-      toastManager.info(err instanceof Error ? err.message : 'The render could not start.');
+      failed = err instanceof Error ? err.message : 'The render could not start.';
     } finally {
       clearInterval(ticker);
       setRendering(false);
       setStage('');
+      // Landed → the tile leaves (the clip is in the grid). Failed → it stays, saying why.
+      setPending((prev) => (failed ? prev.map((p) => (p.id === pid ? { ...p, state: 'failed', note: failed } : p)) : prev.filter((p) => p.id !== pid)));
     }
   }
 
@@ -552,13 +613,45 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
           </div>
         ) : (
           <div className="pxv-grid">
-            <ImageStage
-              images={projectClips}
-              generating={rendering}
-              onSaveAsset={saveClip}
-              medium="video"
-              contextLabel={rendering ? `${stage || 'Rendering'} · ${elapsed}s` : undefined}
-            />
+            <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0 }}>
+              {pending.length > 0 ? (
+                <div className="pxv-pending" aria-live="polite">
+                  {pending.map((p) => {
+                    const sec = p.startedAt ? (now - p.startedAt) / 1000 : 0;
+                    const pct = p.state === 'rendering' ? Math.min(92, (sec / typicalSec) * 100) : 0;
+                    return (
+                      <div className="pxv-ptile" data-state={p.state} key={p.id}>
+                        {p.thumb ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={p.thumb} alt="" />
+                        ) : null}
+                        <div className="pxv-ptop">
+                          <span className="pxv-pchip">{p.label}</span>
+                          {p.state === 'rendering' ? <span className="pxv-pchip">{mmss(sec)}</span> : p.state === 'failed' ? (
+                            <button type="button" className="pxv-pchip" style={{ border: 'none', cursor: 'pointer' }} onClick={() => setPending((prev) => prev.filter((x) => x.id !== p.id))}>Dismiss</button>
+                          ) : null}
+                        </div>
+                        <div className="pxv-pbody">
+                          <span className="pxv-pstage">
+                            {p.state === 'queued' ? 'Waiting for the clip before it' : p.state === 'failed' ? 'Did not render' : sec < typicalSec ? (stage && !/^Starting/.test(stage) ? stage : 'Rendering…') : 'Taking longer than usual…'}
+                          </span>
+                          <span className="pxv-pnote">
+                            {p.state === 'failed' ? p.note : p.state === 'rendering' ? `usually ≈ ${mmss(typicalSec)} on ${model?.label.split('(')[0].trim()}` : 'opens on this image'}
+                          </span>
+                          {p.state === 'rendering' ? <div className="pxv-pbar"><span style={{ width: `${pct}%` }} /></div> : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+              <ImageStage
+                images={projectClips}
+                generating={false}
+                onSaveAsset={saveClip}
+                medium="video"
+              />
+            </div>
           </div>
         )}
       </div>
