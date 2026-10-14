@@ -563,6 +563,27 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     [threadId],
   );
 
+  /**
+   * CONTINUE FROM HERE. The clip landed somewhere good — better than the plate that was planned —
+   * so the next clip opens on its last frame. The frame is extracted server-side and becomes the
+   * editor's first image, with an empty next slot: say what happens, add where it lands, render.
+   */
+  const continueFrom = useCallback(async (img: StageImage) => {
+    if (!img.assetId) return;
+    toastManager.info('Taking the last frame…');
+    try {
+      const res = await fetch(`/api/assets/${img.assetId}/last-frame`, { method: 'POST' });
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !data.url) throw new Error(data.error || `HTTP ${res.status}`);
+      setAnchors([{ id: `cont-${Date.now()}`, url: data.url }, { id: `cont-next-${Date.now()}`, url: '' }]);
+      setGaps([{ prompt: '', durationSec: Math.min(5, maxDuration) }]);
+      chooseView('editor');
+      toastManager.success('The next clip opens where that one ended');
+    } catch (err) {
+      toastManager.error(err instanceof Error ? err.message : 'Could not take the last frame.');
+    }
+  }, [maxDuration]);
+
   // Long for ONE piece — the honest signal toward Film. A note, never a redirect.
   const runsLong = anchors.length >= 2 && gaps.slice(0, anchors.length - 1).reduce((t, g) => t + g.durationSec, 0) > 30;
 
@@ -680,6 +701,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
                 images={projectClips}
                 generating={false}
                 onSaveAsset={saveClip}
+                onContinue={continueFrom}
                 medium="video"
               />
             </div>

@@ -63,6 +63,8 @@ interface ImageStageProps {
   /** Save a generated tile to the Assets catalog (promote in-state → first-class). Returns true on
    *  success so the tile can flip to a "Saved" state. */
   onSaveAsset?: (img: StageImage) => Promise<boolean>;
+  /** Clips only: open the next clip on the frame this one ends on. */
+  onContinue?: (img: StageImage) => void;
 }
 
 const CSS = `
@@ -329,7 +331,7 @@ function StateGlyph({ state }: { state: FanModelStatus['state'] }) {
   );
 }
 
-export function ImageStage({ images, generating, genPlan, fanTurnId, medium, contextLabel, onSaveAsset }: ImageStageProps) {
+export function ImageStage({ images, generating, genPlan, fanTurnId, medium, contextLabel, onSaveAsset, onContinue }: ImageStageProps) {
   const isVideo = medium === 'video';
   const label = isVideo ? 'video' : 'image';
   // A fan that produced NOTHING still has content to show: the failed columns and their reasons.
@@ -483,14 +485,21 @@ export function ImageStage({ images, generating, genPlan, fanTurnId, medium, con
         {isPlayable(img.url) ? (
           // A clip downloads as a file with its real extension, and the download is a KEEP — the
           // strongest verdict a user gives, so it is recorded on the asset.
-          <button
-            type="button"
-            className="pxc-stage-icon"
-            onClick={() => void downloadAsset({ url: img.url, kind: 'video', title: `clip-${img.index + 1}`, modelLabel: img.modelLabel, assetId: img.assetId })}
-            title="Download clip"
-          >
-            <Icon name="download" size={15} />
-          </button>
+          <>
+            {onContinue && img.assetId ? (
+              <button type="button" className="pxc-stage-icon" onClick={() => onContinue(img)} title="Continue from here — the next clip opens on this clip's last frame">
+                <Icon name="arrow-right" size={15} />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="pxc-stage-icon"
+              onClick={() => void downloadAsset({ url: img.url, kind: 'video', title: `clip-${img.index + 1}`, modelLabel: img.modelLabel, assetId: img.assetId })}
+              title="Download clip"
+            >
+              <Icon name="download" size={15} />
+            </button>
+          </>
         ) : (
           <>
             <button type="button" className="pxc-stage-icon" onClick={() => handleCopy(img)} title="Copy image">
