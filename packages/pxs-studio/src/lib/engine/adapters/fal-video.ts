@@ -156,9 +156,24 @@ function planKling(req: VideoRequest, family: string): { path: string; input: Re
       KLING_DURATIONS.reduce((a, b) => (Math.abs(b - req.durationSec!) < Math.abs(a - req.durationSec!) ? b : a)),
     );
   }
-  // Kling animates from a single start frame; it has no multi-reference pool.
+  // ELEMENTS — Kling 3's identity lock. A reference image becomes an element (frontal view + the
+  // other angles), addressed in the prompt as @Element1. Without it Kling keeps the face for the
+  // first second it can see it and then re-imagines the person: hair grows, glasses appear. The
+  // first reference is the frontal view; up to three more are its other angles. (fal schema,
+  // verified live 2026-10-13.)
+  const refs = (req.references ?? []).filter(Boolean);
+  if (refs.length > 0) {
+    input.elements = [{ frontal_image_url: refs[0], reference_image_urls: (refs.length > 1 ? refs.slice(1, 4) : [refs[0]]) }];
+    if (typeof input.prompt === 'string' && !/@Element1/.test(input.prompt)) {
+      input.prompt = `${input.prompt}\n\n@Element1 is the same person/subject throughout — identical face, hair, clothing in every frame.`;
+    }
+  }
+  // START → END. Kling 3 lands on an end frame (`end_image_url`). This used to be dropped here,
+  // so every anchored "lands on" still was silently thrown away and the second half of each clip
+  // was improvised — the identity drift, the wrong side of the road. The anchor IS the fix.
   if (req.startFrame) {
-    input.image_url = req.startFrame;
+    input.start_image_url = req.startFrame;
+    if (req.endFrame) input.end_image_url = req.endFrame;
     return { path: `${family}/image-to-video`, input };
   }
   return { path: `${family}/text-to-video`, input };

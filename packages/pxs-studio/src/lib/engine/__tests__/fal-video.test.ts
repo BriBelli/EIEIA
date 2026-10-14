@@ -94,10 +94,10 @@ test('Kling: negative prompt is passed; Seedance has no such parameter', () => {
   assert.equal(planFalRequest({ ...base, negativePrompt: 'text' }, FAMILY, 'seedance').input.negative_prompt, undefined);
 });
 
-test('Kling: a start frame routes to image-to-video; it has no reference pool', () => {
+test('Kling: a start frame routes to image-to-video as start_image_url; references are elements, not a pool', () => {
   const { path, input } = planFalRequest({ ...base, startFrame: 'a.png', references: ['r.png'] }, KLING, 'kling');
   assert.equal(path, `${KLING}/image-to-video`);
-  assert.equal(input.image_url, 'a.png');
+  assert.equal(input.start_image_url, 'a.png');
   assert.equal(input.image_urls, undefined);
 });
 
@@ -196,4 +196,17 @@ test('duration ranges are PER MODEL — 2.5 reaches 30s where 2.0 stops at 15', 
   assert.equal(planFalRequest({ ...base, durationSec: 22 }, V25, 'seedance').input.duration, '22');
   // 2.0 clamps to its own ceiling — sharing one range would silently halve a 2.5 request.
   assert.equal(planFalRequest({ ...base, durationSec: 30 }, FAMILY, 'seedance').input.duration, '15');
+});
+
+test('Kling LANDS on the end frame — the anchored "lands on" still is sent, not dropped', () => {
+  const { path, input } = planFalRequest({ ...base, startFrame: 'https://x/a.png', endFrame: 'https://x/b.png' }, KLING, 'kling');
+  assert.match(path, /image-to-video$/);
+  assert.equal(input.start_image_url, 'https://x/a.png');
+  assert.equal(input.end_image_url, 'https://x/b.png');
+});
+
+test('Kling locks identity: references become an element, addressed in the prompt', () => {
+  const { input } = planFalRequest({ ...base, startFrame: 'https://x/a.png', references: ['https://x/face.png', 'https://x/side.png'] }, KLING, 'kling');
+  assert.deepEqual(input.elements, [{ frontal_image_url: 'https://x/face.png', reference_image_urls: ['https://x/side.png'] }]);
+  assert.match(String(input.prompt), /@Element1/);
 });
