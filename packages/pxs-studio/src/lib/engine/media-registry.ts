@@ -293,6 +293,24 @@ const VIDEO_MODELS: MediaModel[] = [
       promptFormula: VIDEO_FORMULA,
     },
   },
+  {
+    // Never seen by the model watch: it flags SUCCESSORS to models we hold, and we held no Grok
+    // video model, so a whole family was invisible. Found by asking xAI's /models directly.
+    id: 'grok-imagine-video-1.5', label: 'Grok Imagine Video 1.5 (xAI)', provider: 'xai', envKey: 'XAI_API_KEY',
+    providerModelId: 'grok-imagine-video-1.5',
+    modalities: ['video'], tier: 3, sourceRefreshedAt: '2026-10-13',
+    brief:
+      'xAI Grok Imagine Video 1.5, DIRECT from the xAI API. One call takes a first frame, a LAST frame, up to 4 mid-clip stills at a second, and up to 14 identity references tagged <IMAGE_n> in the prompt — the whole anchored shot. 1-15s; up to 720p when frames/references are pinned. Docs verified 2026-10-13; craft profile awaits the research pass.',
+    video: {
+      maxDurationSec: 15, resolutions: ['480p', '720p'], nativeAudio: true,
+      motion: ['text', 'image-to-video', 'keyframe'],
+      cameraControls: ['pan', 'tilt', 'dolly', 'tracking'],
+      maxReferenceImages: 14,
+      keyframes: { max: 4, fps: 3 },
+      costPerSecondUsd: [0.05, 0.15],
+      promptFormula: VIDEO_FORMULA,
+    },
+  },
 ];
 
 const AUDIO_FORMULA: PromptFormula = {

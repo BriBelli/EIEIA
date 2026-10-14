@@ -18,6 +18,7 @@
  */
 
 import './adapters/fal-video';
+import './adapters/xai-video';
 import { getVideoExecutor, type VideoClip, type VideoEvent } from './video-executor';
 import { authFailureHint } from '../env-drift';
 import {

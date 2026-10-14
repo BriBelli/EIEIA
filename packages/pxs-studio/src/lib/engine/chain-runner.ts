@@ -9,6 +9,7 @@
  */
 
 import './adapters/fal-video';
+import './adapters/xai-video';
 import { extractFrame } from './adapters/fal-frames';
 import { runClipChain, type ChainBeat, type ChainDeps, type ChainEvent, type ChainOptions } from './clip-chain';
 import { getVideoExecutor } from './video-executor';
