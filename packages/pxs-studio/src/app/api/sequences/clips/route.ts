@@ -25,6 +25,8 @@ export async function GET(req: Request) {
     const videos = (items as Asset[]).filter((a) => a.kind === 'video');
 
     // A scene is one we assembled: it cites the clips it was cut from.
+    // A scene is one we assembled in Film. A chain the editor joined on finish is NOT a scene — it
+    // is the clip the user asked for (its parts are its lineage), so it stays in the clips grid.
     const isScene = (a: Asset) => (a.reference_asset_ids?.length ?? 0) > 0 && a.model_label === 'Assembled sequence';
 
     const shape = (a: Asset) => ({

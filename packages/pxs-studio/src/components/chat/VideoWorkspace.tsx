@@ -374,13 +374,44 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     if (!model || anchors.length < 2) return;
     const { framingWords, referenceNotes } = composeRequest();
     const tail = [scene.trim(), framingWords ? `Camera: ${framingWords}.` : ''].filter(Boolean).join(' ');
-    const beats = gaps.slice(0, anchors.length - 1).map((g, i) => ({
-      prompt: [g.prompt.trim(), tail].filter(Boolean).join(' ') || tail || `From image ${i + 1} to image ${i + 2}.`,
-      durationSec: g.durationSec,
-      // An empty slot means "bridge from the last clip's final frame" — the chain does that itself.
-      ...(anchors[i]!.url ? { startFrame: anchors[i]!.url } : {}),
-      ...(endOffer && endOffer.capacity > 0 && anchors[i + 1]!.url ? { endFrame: anchors[i + 1]!.url } : {}),
-    }));
+    const usedGaps = gaps.slice(0, anchors.length - 1);
+    const totalSec = usedGaps.reduce((t, g) => t + g.durationSec, 0);
+    // ONE GENERATION when the model can hold the whole scene: the first image opens it, the middle
+    // images are keyframes at their cumulative seconds, the last image lands it, and each gap's
+    // words become the script at the second that gap starts. No seams — a chain of separate clips
+    // re-guesses velocity at every cut (the car going backwards) and an end frame holds its state
+    // across the seam (the flame that never goes out). One clip has neither problem.
+    const native = framePlan?.midShotKeyframes.native && (framePlan.midShotKeyframes.max ?? 0) >= Math.max(0, anchors.length - 2);
+    const oneClip = !!native && totalSec <= maxDuration;
+    let beats: { prompt: string; durationSec: number; startFrame?: string; endFrame?: string; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[] }[];
+    if (oneClip) {
+      let at = 0;
+      const keyframes: { url: string; atSec: number }[] = [];
+      const timeline: { atSec: number; note: string }[] = [];
+      usedGaps.forEach((g, i) => {
+        if (g.prompt.trim()) timeline.push({ atSec: at, note: g.prompt.trim() });
+        at += g.durationSec;
+        // The image after this gap is a keyframe at the second the gap ends — unless it is the last.
+        if (i < usedGaps.length - 1 && anchors[i + 1]?.url) keyframes.push({ url: anchors[i + 1]!.url, atSec: at });
+      });
+      const last = anchors[anchors.length - 1]?.url;
+      beats = [{
+        prompt: tail || 'The scene unfolds as scripted.',
+        durationSec: totalSec,
+        ...(anchors[0]?.url ? { startFrame: anchors[0].url } : {}),
+        ...(endOffer && endOffer.capacity > 0 && last ? { endFrame: last } : {}),
+        ...(keyframes.length ? { keyframes } : {}),
+        ...(timeline.length ? { timeline } : {}),
+      }];
+    } else {
+      beats = usedGaps.map((g, i) => ({
+        prompt: [g.prompt.trim(), tail].filter(Boolean).join(' ') || tail || `From image ${i + 1} to image ${i + 2}.`,
+        durationSec: g.durationSec,
+        // An empty slot means "bridge from the last clip's final frame" — the chain does that itself.
+        ...(anchors[i]!.url ? { startFrame: anchors[i]!.url } : {}),
+        ...(endOffer && endOffer.capacity > 0 && anchors[i + 1]!.url ? { endFrame: anchors[i + 1]!.url } : {}),
+      }));
+    }
     setRendering(true);
     setStage('Starting…');
     const runId = `run-${Date.now()}`;
@@ -388,7 +419,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     setPending(beats.map((b, i) => ({
       id: `${runId}-${i}`,
       thumb: anchors[i]?.url || anchors.find((a) => a.url)?.url,
-      label: `Clip ${i + 1} of ${beats.length} · ${b.durationSec}s`,
+      label: oneClip ? `One ${b.durationSec}s clip · ${anchors.filter((a) => a.url).length} images` : `Clip ${i + 1} of ${beats.length} · ${b.durationSec}s`,
       state: i === 0 ? 'rendering' : 'queued',
       startedAt: i === 0 ? startedAt : undefined,
     })));
@@ -589,6 +620,11 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
       toastManager.error(err instanceof Error ? err.message : 'Could not take the last frame.');
     }
   }, [maxDuration]);
+
+  /** What Render will do on THIS model: one continuous clip, or N clips stitched into one. */
+  const editorSec = gaps.slice(0, Math.max(0, anchors.length - 1)).reduce((t, g) => t + g.durationSec, 0);
+  const editorOneClip = !!framePlan?.midShotKeyframes.native && (framePlan.midShotKeyframes.max ?? 0) >= Math.max(0, anchors.length - 2) && editorSec <= maxDuration;
+  const renderLabel = anchors.length < 2 ? 'Render' : editorOneClip ? `Render one ${editorSec}s clip` : `Render ${anchors.length - 1} clips → one video`;
 
   // Long for ONE piece — the honest signal toward Film. A note, never a redirect.
   const runsLong = anchors.length >= 2 && gaps.slice(0, anchors.length - 1).reduce((t, g) => t + g.durationSec, 0) > 30;
@@ -864,7 +900,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
 
         {anchors.length >= 2 ? (
           <button type="button" className="pxv-render" disabled={rendering} onClick={() => void renderAnchored()} title="Each gap between two images renders as one clip, then they chain">
-            <Icon name="sparkles" size={16} /> {rendering ? `${stage || 'Rendering'}` : `Render ${anchors.length - 1} ${anchors.length - 1 === 1 ? 'clip' : 'clips'}`}
+            <Icon name="sparkles" size={16} /> {rendering ? `${stage || 'Rendering'}` : renderLabel}
           </button>
         ) : (
           <button type="button" className="pxv-render" disabled={rendering || !scene.trim()} onClick={() => void renderClip()}>

@@ -22,5 +22,8 @@ TV-MA strengths. Gate the same as Replicate TV-MA routes.
 ### Image
 - **Grok Imagine Image 2.0 (xAI)** (`grok-imagine-image-2.0`) — xAI Grok Imagine Image 2.0 (shipped 2026-08-07) — typography-aware: plans layout/text before painting, so infographics, posters, and title screens hold structure. xAI reports #2 on Arena for BOTH text-to-image and editing. Editing/compositing takes up to 3 source images. Still strong expressive characters (Brian rated the Grok line a hit for characters). Verified 2026-08-24 (x.ai news + API docs). _[tier 3 · refs 3, 5 aspect ratios]_
 
+### Video
+- **Grok Imagine Video 1.5 (xAI)** (`grok-imagine-video-1.5`) — xAI Grok Imagine Video 1.5, DIRECT from the xAI API. One call takes a first frame, a LAST frame, up to 4 mid-clip stills at a second, and up to 14 identity references tagged <IMAGE_n> in the prompt — the whole anchored shot. 1-15s; up to 720p when frames/references are pinned. Docs verified 2026-10-13; craft profile awaits the research pass. _[tier 3 · native-audio · ≤15s, 480p/720p]_
+
 _Live connection health is tracked separately in `state/health.json` (not here — this file is durable
 knowledge, not runtime state)._

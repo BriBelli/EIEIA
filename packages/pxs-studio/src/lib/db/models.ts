@@ -402,6 +402,8 @@ export interface Job extends BaseRecord {
    * resumes at beat 3 rather than re-rendering — and re-rendering would mean paying twice.
    */
   clip_asset_ids: string[];
+  /** The ONE file a chain was joined into, when it finished — the piece; the clips are its parts. */
+  result_asset_id?: string;
   /** Spend so far, accumulated per beat rather than at the end. */
   cost_usd: number;
   /** Why it stopped, when it stopped badly. The provider's own words where there are any. */

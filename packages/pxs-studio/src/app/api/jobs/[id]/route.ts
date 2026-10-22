@@ -34,6 +34,7 @@ async function withClips(job: Job) {
     resumable: job.job_status === 'interrupted' && remainingBeats(job).length > 0,
     remainingBeats: job.job_status === 'interrupted' ? remainingBeats(job).length : undefined,
     clips,
+    resultAssetId: job.result_asset_id,
     updatedAt: job.updated_at,
   };
 }

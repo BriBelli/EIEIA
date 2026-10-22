@@ -19,6 +19,10 @@ import { isCancelRequested, recordJobClip, remainingBeats, updateJob } from '../
 import { persistClip, persistReferences } from '../db/persist-clip';
 import { runLiveChain } from './chain-runner';
 import { MEDIA_MODELS } from './media-registry';
+import { mergeVideos, reachableVideoUrl } from './adapters/fal-assemble';
+import { readMedia } from '../db/media-store';
+import { ingestMedia } from '../db/media-store';
+import type { Asset } from '../db/models';
 
 /** Look up the model's label once, so persisted clips carry a human name rather than a slug. */
 function labelFor(modelId: string): string {
@@ -160,6 +164,22 @@ export async function runVideoJob(repo: Repository, job: Job): Promise<void> {
       return;
     }
 
+    // A CHAIN IS ONE VIDEO. The clips were the means; the piece is the end. Stitched here, the
+    // moment the last clip lands, so the editor hands back one file — Film is for joining
+    // separate pieces, not for finishing this one. The parts stay as its lineage.
+    if (total >= 2) {
+      await updateJob(repo, job.id, { progress: { ...job.progress, beatIndex: total, stage: 'Joining into one video…' } });
+      const stitched = await stitchJobClips(repo, job).catch((e: unknown) => ({ ok: false as const, reason: e instanceof Error ? e.message : 'stitch failed' }));
+      if (!stitched.ok) {
+        await updateJob(repo, job.id, {
+          job_status: 'done',
+          error: `The clips rendered but could not be joined — ${stitched.reason}. Join them in Film.`,
+          progress: { ...job.progress, beatIndex: total, stage: undefined },
+        });
+        return;
+      }
+    }
+
     await updateJob(repo, job.id, {
       job_status: 'done',
       progress: { ...job.progress, beatIndex: total, stage: undefined },
@@ -184,4 +204,59 @@ export function startVideoJob(repo: Repository, job: Job): void {
   void runVideoJob(repo, job).catch((err) => {
     console.warn('[video-job] runner escaped:', err);
   });
+}
+
+
+/** Join a finished chain's clips, in order, into one asset. Never throws past its caller. */
+async function stitchJobClips(repo: Repository, job: Job): Promise<{ ok: true; assetId: string } | { ok: false; reason: string }> {
+  const key = process.env.FAL_API_KEY;
+  if (!key) return { ok: false, reason: 'no fal key for joining' };
+  const fresh = (await repo.get('job', job.id)) as Job | null;
+  const ids = fresh?.clip_asset_ids ?? [];
+  const clips: Asset[] = [];
+  for (const id of ids) {
+    const a = (await repo.get('asset', id)) as Asset | null;
+    if (a?.kind === 'video') clips.push(a);
+  }
+  if (clips.length < 2) return { ok: false, reason: 'fewer than two clips' };
+  const urls: string[] = [];
+  for (const c of clips) {
+    let bytes: Uint8Array | undefined;
+    if (c.url.startsWith('/api/media/')) {
+      const stored = await readMedia(c.url.slice('/api/media/'.length));
+      if (!stored) return { ok: false, reason: `clip ${c.id} file missing` };
+      bytes = new Uint8Array(stored.bytes);
+    }
+    const u = await reachableVideoUrl({ url: c.url, bytes, fileName: `${c.id}.mp4` }, key);
+    if (!u) return { ok: false, reason: `could not upload clip ${c.id}` };
+    urls.push(u);
+  }
+  const { scene, reason } = await mergeVideos(urls);
+  if (!scene) return { ok: false, reason: reason ?? 'merge failed' };
+  const stored = await ingestMedia(scene.url);
+  const now = Date.now();
+  const asset: Asset = {
+    id: `asset-${now}-${Math.random().toString(36).slice(2)}`,
+    user_id: job.user_id,
+    category: 'asset',
+    status: 'active',
+    created_at: now,
+    updated_at: now,
+    kind: 'video',
+    source: 'generated',
+    // The piece is what was set out to make — saved first-class; its clips stay ephemeral lineage.
+    retention: 'saved',
+    thread_id: job.thread_id ?? clips[0]!.thread_id,
+    interaction_id: job.interaction_id ?? clips[0]!.interaction_id,
+    url: stored.url,
+    model_label: `${labelFor(job.spec.modelId)} · ${clips.length} clips joined`,
+    duration_sec: scene.durationSec ? Math.round(scene.durationSec) : clips.reduce((t, c) => t + (c.duration_sec ?? 0), 0),
+    has_audio: clips.some((c) => c.has_audio),
+    reference_asset_ids: clips.map((c) => c.id),
+    prompt: clips.map((c) => c.prompt).filter(Boolean).join(' → ') || undefined,
+  };
+  await repo.put(asset);
+  // Not a produced shot — recorded on the job as its RESULT, so resume math (clips = shots done) holds.
+  await updateJob(repo, job.id, { result_asset_id: asset.id } as Partial<Job>);
+  return { ok: true, assetId: asset.id };
 }
