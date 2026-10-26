@@ -25,7 +25,7 @@ export interface Anchor {
   note?: string;
 }
 export interface Gap {
-  /** How long the clip from this slot to the next runs. */
+  /** How long the slot before this gap plays, until the next slot. Shown on the slot. */
   durationSec: number;
   /**
    * The CAMERA between the two slots — how it gets from this image to the next: "a smooth 90°
@@ -34,9 +34,9 @@ export interface Gap {
    */
   camera?: string;
   /**
-   * A HARD CUT between the two slots: no motion between them — image A, then image B. One
-   * continuous generation cannot cut, so a cut splits the row into separate generations at this
-   * point, joined into one video at the end. Needs an image on the next slot to cut TO.
+   * Transition OFF = a HARD CUT: image A, then image B, no motion between. One continuous
+   * generation cannot cut, so a cut splits the row into separate generations at this point,
+   * joined into one video at the end. Needs an image on the next slot to cut TO.
    */
   cut?: boolean;
 }
@@ -71,8 +71,7 @@ const CSS = `
   background: var(--a2ui-bg-secondary); color: var(--a2ui-text-primary); border: 1px dashed var(--pxs-border-subtle, var(--a2ui-border)); }
 .pxa-cam::placeholder { color: var(--a2ui-text-tertiary); }
 .pxa-cam:focus { outline: none; border-style: solid; border-color: var(--a2ui-accent); }
-.pxa-cam-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--a2ui-text-tertiary); display: flex; align-items: center; gap: 8px; }
-.pxa-cut { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; font-size: 11px; color: var(--a2ui-text-secondary); cursor: pointer; }
+.pxa-cam-label { font-size: 11px; color: var(--a2ui-text-secondary); display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .pxa-sw { position: relative; width: 28px; height: 16px; border-radius: 999px; border: none; cursor: pointer; background: var(--a2ui-bg-tertiary); box-shadow: inset 0 0 0 1px var(--pxs-border-subtle); padding: 0; transition: background .15s ease; }
 .pxa-sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--a2ui-text-tertiary); transition: transform .15s ease, background .15s ease; }
 .pxa-sw[data-on='true'] { background: var(--pxs-brand-secondary); box-shadow: none; }
@@ -203,23 +202,27 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
                 onChange={(e) => onChange(anchors.map((x) => (x.id === a.id ? { ...x, note: e.target.value } : x)), gaps)}
                 aria-label={`Slot ${i + 1} prompt`}
               />
+              {i < anchors.length - 1 ? (
+                <div className="pxa-dur">
+                  Duration
+                  <input type="number" min={2} max={maxDurationSec} step={1} value={safeGaps[i]?.durationSec ?? 5} onChange={(e) => setGap(i, { durationSec: Math.max(2, Math.min(maxDurationSec, Math.round(Number(e.target.value) || 5))) })} aria-label={`How long slot ${i + 1} plays, until the next slot`} />
+                  s <span style={{ opacity: 0.7 }}>until slot {i + 2}</span>
+                </div>
+              ) : null}
             </div>
 
             {i < anchors.length - 1 ? (
               <div className="pxa-gap">
                 <div className="pxa-gap-head"><span className="pxa-gap-line" />clip {i + 1}<span className="pxa-gap-line" /><Icon name="arrow-right" size={12} /></div>
-                <span className="pxa-cam-label">
-                  {safeGaps[i]?.cut ? 'Cut' : `Camera, ${i + 1} → ${i + 2}`}
-                  <label className="pxa-cut" title="A hard cut: image A, then image B, no motion between. Rendered as separate generations and joined.">
-                    <button type="button" className="pxa-sw" role="switch" aria-checked={!!safeGaps[i]?.cut} data-on={safeGaps[i]?.cut ? 'true' : 'false'} onClick={() => setGap(i, { cut: !safeGaps[i]?.cut })} aria-label="Hard cut" />
-                    cut
-                  </label>
-                </span>
+                <label className="pxa-cam-label" title="On: the camera carries from this image to the next, directed by your words. Off: a hard cut — image A, then image B.">
+                  <button type="button" className="pxa-sw" role="switch" aria-checked={!safeGaps[i]?.cut} data-on={safeGaps[i]?.cut ? 'false' : 'true'} onClick={() => setGap(i, { cut: !safeGaps[i]?.cut })} aria-label="Transition" />
+                  Transition
+                </label>
                 {safeGaps[i]?.cut ? (
                   <div className="pxa-cutnote">
                     {anchors[i + 1]?.url
-                      ? `Hard cut: the piece ends on slot ${i + 1}'s moment, then starts fresh on slot ${i + 2}'s image. Rendered separately and joined.`
-                      : `A cut needs an image on slot ${i + 2} to cut to — add one, or turn the cut off to let the camera carry through.`}
+                      ? `Hard cut to slot ${i + 2}. Rendered as separate pieces and joined.`
+                      : `A cut needs an image on slot ${i + 2}. Without one the camera carries through.`}
                   </div>
                 ) : (
                   <textarea
@@ -227,14 +230,9 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
                     value={safeGaps[i]?.camera ?? ''}
                     placeholder="How the camera gets from this image to the next — e.g. a smooth 90° rotation from the face to the side view. Empty = the model decides."
                     onChange={(e) => setGap(i, { camera: e.target.value })}
-                    aria-label={`Camera move from slot ${i + 1} to slot ${i + 2}`}
+                    aria-label={`Transition from slot ${i + 1} to slot ${i + 2}`}
                   />
                 )}
-                <div className="pxa-dur">
-                  Duration
-                  <input type="number" min={2} max={maxDurationSec} step={1} value={safeGaps[i]?.durationSec ?? 5} onChange={(e) => setGap(i, { durationSec: Math.max(2, Math.min(maxDurationSec, Math.round(Number(e.target.value) || 5))) })} aria-label={`Duration of clip ${i + 1}`} />
-                  s
-                </div>
               </div>
             ) : null}
           </span>
