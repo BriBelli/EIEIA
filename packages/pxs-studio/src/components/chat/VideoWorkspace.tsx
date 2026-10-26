@@ -389,11 +389,15 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
       const keyframes: { url: string; atSec: number }[] = [];
       const timeline: { atSec: number; note: string }[] = [];
       usedGaps.forEach((g, i) => {
-        if (g.prompt.trim()) timeline.push({ atSec: at, note: g.prompt.trim() });
+        // The slot's own words at its second, then what happens on the way to the next.
+        const here = [anchors[i]?.note?.trim(), g.prompt.trim()].filter(Boolean).join(' — then ');
+        if (here) timeline.push({ atSec: at, note: here });
         at += g.durationSec;
         // The image after this gap is a keyframe at the second the gap ends — unless it is the last.
         if (i < usedGaps.length - 1 && anchors[i + 1]?.url) keyframes.push({ url: anchors[i + 1]!.url, atSec: at });
       });
+      const endNote = anchors[anchors.length - 1]?.note?.trim();
+      if (endNote) timeline.push({ atSec: Math.max(0, totalSec - 0.5), note: `ends on: ${endNote}` });
       const last = anchors[anchors.length - 1]?.url;
       beats = [{
         prompt: tail || 'The scene unfolds as scripted.',
@@ -405,7 +409,13 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
       }];
     } else {
       beats = usedGaps.map((g, i) => ({
-        prompt: [g.prompt.trim(), tail].filter(Boolean).join(' ') || tail || `From image ${i + 1} to image ${i + 2}.`,
+        prompt:
+          [
+            anchors[i]?.note?.trim() ? `Opens on: ${anchors[i]!.note!.trim()}.` : '',
+            g.prompt.trim(),
+            anchors[i + 1]?.note?.trim() ? `Ends on: ${anchors[i + 1]!.note!.trim()}.` : '',
+            tail,
+          ].filter(Boolean).join(' ') || `From slot ${i + 1} to slot ${i + 2}.`,
         durationSec: g.durationSec,
         // An empty slot means "bridge from the last clip's final frame" — the chain does that itself.
         ...(anchors[i]!.url ? { startFrame: anchors[i]!.url } : {}),
