@@ -61,9 +61,6 @@ const CSS = `
 .pxa-add { flex: 1 1 240px; max-width: 420px; align-self: flex-start; margin-top: 24px; aspect-ratio: 16/9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
   border-radius: var(--a2ui-radius-md); border: 1px dashed var(--a2ui-border-default); background: none; color: var(--a2ui-text-tertiary); cursor: pointer; font: inherit; font-size: var(--a2ui-text-sm); padding: 0 12px; }
 .pxa-add:hover { border-color: var(--a2ui-accent); color: var(--a2ui-text-primary); }
-.pxa-addwrap { flex: 1 1 240px; max-width: 420px; display: flex; flex-direction: column; gap: 8px; }
-.pxa-addwrap .pxa-add { flex: none; max-width: none; margin-top: 24px; }
-.pxa-add-empty { aspect-ratio: auto; min-height: 36px; margin-top: 0 !important; font-size: var(--a2ui-text-xs); }
 .pxa-empty { padding: var(--a2ui-space-6) 0; color: var(--a2ui-text-tertiary); font-size: var(--a2ui-text-sm); line-height: 1.6; max-width: 520px; }
 .pxa-foot { font-size: var(--a2ui-text-xs); color: var(--a2ui-text-tertiary); line-height: 1.5; }
 `;
@@ -142,9 +139,9 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
 
       {anchors.length === 0 ? (
         <div className="pxa-empty">
-          <b style={{ color: 'var(--a2ui-text-primary)' }}>Images anchor the video.</b> Add the stills the piece must pass through, in order — a close-up, the
-          swing, the landing. Each gap between two images is one clip: the first image is where it starts, the next is where it lands, and you say what
-          happens between. Render the row and the clips join into one continuous piece.
+          <b style={{ color: 'var(--a2ui-text-primary)' }}>Slots anchor the video.</b> Add a slot for each point the piece passes through, in order, and
+          click a slot to give it an image — or leave it empty to let that moment land where it lands. Between two slots is one clip: say what happens
+          there and how long it runs. Render the row and it comes back as one video.
         </div>
       ) : null}
 
@@ -163,7 +160,7 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
                     </button>
                   </>
                 ) : (
-                  <><Icon name="plus" size={15} /><span>{i === 0 ? 'Choose an image' : 'Image (or leave empty to bridge)'}</span></>
+                  <><Icon name="plus" size={15} /><span>Choose an image · or leave empty</span></>
                 )}
               </div>
               <div className="pxa-tools">
@@ -192,24 +189,17 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
             ) : null}
           </span>
         ))}
-        <div className="pxa-addwrap">
-          <button type="button" className="pxa-add" onClick={() => pick()} title="Add the next image the video must pass through">
-            <Icon name="plus" size={18} />
-            <span>{anchors.length === 0 ? 'Add the first image' : 'Add the next image'}</span>
-          </button>
-          {anchors.length >= 1 ? (
-            // A slot with NO image: the clip before it ends where it ends, the clip after picks up
-            // from there. For "cruise, then the pop" you do not want to dictate the frame between.
-            <button
-              type="button"
-              className="pxa-add pxa-add-empty"
-              onClick={() => { const next = [...anchors, { id: newId(), url: '' }]; onChange(next, fit(next, gaps)); }}
-              title="Add a slot with no image — the clip before it lands where it lands"
-            >
-              <span>Add an empty slot</span>
-            </button>
-          ) : null}
-        </div>
+        {/* ONE action: add a slot. It is empty until you click it and choose an image — and it can
+            stay empty, meaning the clip before it lands where it lands. */}
+        <button
+          type="button"
+          className="pxa-add"
+          onClick={() => { const next = [...anchors, { id: newId(), url: '' }]; onChange(next, fit(next, gaps)); }}
+          title="Add a slot — click it to choose an image, or leave it empty"
+        >
+          <Icon name="plus" size={18} />
+          <span>Add slot</span>
+        </button>
       </div>
 
       {anchors.length >= 2 ? (
