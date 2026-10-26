@@ -11,7 +11,7 @@
  * row and the clips chain into one continuous piece; the seams are the anchors themselves, so there
  * is nothing to bridge.
  *
- * Every gap is its own shot: its own prompt, its own length. One anchor pair is one clip. Nothing
+ * Every slot carries its own words; the gap between two slots is a clip with a length. Nothing
  * here renders until the one button is pressed, and the price is said before it.
  * ───────────────────────────────────────────────────────────────────────────── */
 
@@ -25,8 +25,7 @@ export interface Anchor {
   note?: string;
 }
 export interface Gap {
-  /** What happens between this anchor and the next. */
-  prompt: string;
+  /** How long the clip from this slot to the next runs. What happens is on the slots. */
   durationSec: number;
 }
 
@@ -55,13 +54,9 @@ const CSS = `
 .pxa-ico[data-flip='true'] svg { transform: rotate(180deg); }
 
 /* THE GAP — one clip. */
-.pxa-gap { flex: 1 1 200px; max-width: 320px; display: flex; flex-direction: column; gap: 6px; padding: 44px 0 0; }
+.pxa-gap { flex: 0 0 150px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 120px 0 0; }
 .pxa-gap-head { display: flex; align-items: center; gap: 6px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--a2ui-text-tertiary); }
 .pxa-gap-line { flex: 1; height: 1px; background: var(--a2ui-border-default); }
-.pxa-gap textarea { width: 100%; min-height: 84px; resize: vertical; padding: 8px 10px; border-radius: var(--a2ui-radius-md); font: inherit; font-size: var(--a2ui-text-sm); line-height: 1.45;
-  background: var(--a2ui-bg-secondary); color: var(--a2ui-text-primary); border: 1px solid var(--pxs-border-subtle, var(--a2ui-border)); }
-.pxa-gap textarea::placeholder { color: var(--a2ui-text-tertiary); }
-.pxa-gap textarea:focus { outline: none; border-color: var(--a2ui-accent); }
 .pxa-dur { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--a2ui-text-tertiary); }
 .pxa-dur input { width: 56px; padding: 4px 6px; border-radius: 6px; font: inherit; font-variant-numeric: tabular-nums; background: var(--a2ui-bg-secondary); color: var(--a2ui-text-primary); border: 1px solid var(--pxs-border-subtle, var(--a2ui-border)); }
 
@@ -89,9 +84,9 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
   const fileRef = useRef<HTMLInputElement | null>(null);
   const pending = useRef<{ replace?: string }>({});
 
-  /** Gaps follow anchors: always exactly anchors.length − 1, old prompts kept by position. */
+  /** Gaps follow anchors: always exactly anchors.length − 1, old lengths kept by position. */
   const fit = (a: Anchor[], g: Gap[]): Gap[] =>
-    Array.from({ length: Math.max(0, a.length - 1) }, (_, i) => g[i] ?? { prompt: '', durationSec: Math.min(5, maxDurationSec) });
+    Array.from({ length: Math.max(0, a.length - 1) }, (_, i) => g[i] ?? { durationSec: Math.min(5, maxDurationSec) });
 
   const pick = (replace?: string) => {
     pending.current = { replace };
@@ -190,12 +185,6 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
             {i < anchors.length - 1 ? (
               <div className="pxa-gap">
                 <div className="pxa-gap-head"><span className="pxa-gap-line" />clip {i + 1}<span className="pxa-gap-line" /><Icon name="arrow-right" size={12} /></div>
-                <textarea
-                  value={safeGaps[i]?.prompt ?? ''}
-                  placeholder={`On the way from ${i + 1} to ${i + 2} (optional)…`}
-                  onChange={(e) => setGap(i, { prompt: e.target.value })}
-                  aria-label={`What happens in clip ${i + 1}`}
-                />
                 <div className="pxa-dur">
                   Duration
                   <input type="number" min={2} max={maxDurationSec} step={1} value={safeGaps[i]?.durationSec ?? 5} onChange={(e) => setGap(i, { durationSec: Math.max(2, Math.min(maxDurationSec, Math.round(Number(e.target.value) || 5))) })} aria-label={`Duration of clip ${i + 1}`} />

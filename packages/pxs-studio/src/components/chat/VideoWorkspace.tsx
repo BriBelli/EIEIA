@@ -265,8 +265,9 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
         if (i === 0) slots.push(b.startFrame ?? '');
         slots.push(b.endFrame ?? planned[i + 1]?.startFrame ?? '');
       }
-      setAnchors(slots.map((u, i) => ({ id: `agent-anchor-${i}`, url: u })));
-      setGaps(planned.map((b) => ({ prompt: b.prompt, durationSec: Math.max(2, Math.round(b.durationSec ?? 5)) })));
+      // A shot's words go on the slot it OPENS on; the ending slot gets nothing to say unless the plan does.
+      setAnchors(slots.map((u, i) => ({ id: `agent-anchor-${i}`, url: u, note: planned[i]?.prompt ?? '' })));
+      setGaps(planned.map((b) => ({ durationSec: Math.max(2, Math.round(b.durationSec ?? 5)) })));
       setView('editor');
       return;
     }
@@ -390,7 +391,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
       const timeline: { atSec: number; note: string }[] = [];
       usedGaps.forEach((g, i) => {
         // The slot's own words at its second, then what happens on the way to the next.
-        const here = [anchors[i]?.note?.trim(), g.prompt.trim()].filter(Boolean).join(' — then ');
+        const here = anchors[i]?.note?.trim();
         if (here) timeline.push({ atSec: at, note: here });
         at += g.durationSec;
         // The image after this gap is a keyframe at the second the gap ends — unless it is the last.
@@ -412,7 +413,6 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
         prompt:
           [
             anchors[i]?.note?.trim() ? `Opens on: ${anchors[i]!.note!.trim()}.` : '',
-            g.prompt.trim(),
             anchors[i + 1]?.note?.trim() ? `Ends on: ${anchors[i + 1]!.note!.trim()}.` : '',
             tail,
           ].filter(Boolean).join(' ') || `From slot ${i + 1} to slot ${i + 2}.`,
@@ -623,7 +623,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
       const data = (await res.json()) as { url?: string; error?: string };
       if (!res.ok || !data.url) throw new Error(data.error || `HTTP ${res.status}`);
       setAnchors([{ id: `cont-${Date.now()}`, url: data.url }, { id: `cont-next-${Date.now()}`, url: '' }]);
-      setGaps([{ prompt: '', durationSec: Math.min(5, maxDuration) }]);
+      setGaps([{ durationSec: Math.min(5, maxDuration) }]);
       chooseView('editor');
       toastManager.success('The next clip opens where that one ended');
     } catch (err) {
