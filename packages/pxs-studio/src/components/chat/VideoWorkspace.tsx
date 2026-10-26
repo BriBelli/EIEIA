@@ -382,48 +382,67 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     // words become the script at the second that gap starts. No seams — a chain of separate clips
     // re-guesses velocity at every cut (the car going backwards) and an end frame holds its state
     // across the seam (the flame that never goes out). One clip has neither problem.
-    const native = framePlan?.midShotKeyframes.native && (framePlan.midShotKeyframes.max ?? 0) >= Math.max(0, anchors.length - 2);
-    const oneClip = !!native && totalSec <= maxDuration;
-    let beats: { prompt: string; durationSec: number; startFrame?: string; endFrame?: string; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[] }[];
-    if (oneClip) {
-      let at = 0;
-      const keyframes: { url: string; atSec: number }[] = [];
-      const timeline: { atSec: number; note: string }[] = [];
-      usedGaps.forEach((g, i) => {
-        // The slot's own words at its second, then what happens on the way to the next.
-        // The slot's words, then the camera's move toward the next slot — one line at this second.
-        const here = [anchors[i]?.note?.trim(), g.camera?.trim() ? `camera: ${g.camera.trim()}` : ''].filter(Boolean).join('; ');
-        if (here) timeline.push({ atSec: at, note: here });
-        at += g.durationSec;
-        // The image after this gap is a keyframe at the second the gap ends — unless it is the last.
-        if (i < usedGaps.length - 1 && anchors[i + 1]?.url) keyframes.push({ url: anchors[i + 1]!.url, atSec: at });
-      });
-      const endNote = anchors[anchors.length - 1]?.note?.trim();
-      if (endNote) timeline.push({ atSec: Math.max(0, totalSec - 0.5), note: `ends on: ${endNote}` });
-      const last = anchors[anchors.length - 1]?.url;
-      beats = [{
-        prompt: tail || 'The scene unfolds as scripted.',
-        durationSec: totalSec,
-        ...(anchors[0]?.url ? { startFrame: anchors[0].url } : {}),
-        ...(endOffer && endOffer.capacity > 0 && last ? { endFrame: last } : {}),
-        ...(keyframes.length ? { keyframes } : {}),
-        ...(timeline.length ? { timeline } : {}),
-      }];
-    } else {
-      beats = usedGaps.map((g, i) => ({
-        prompt:
-          [
-            anchors[i]?.note?.trim() ? `Opens on: ${anchors[i]!.note!.trim()}.` : '',
-            g.camera?.trim() ? `Camera: ${g.camera.trim()}.` : '',
-            anchors[i + 1]?.note?.trim() ? `Ends on: ${anchors[i + 1]!.note!.trim()}.` : '',
-            tail,
-          ].filter(Boolean).join(' ') || `From slot ${i + 1} to slot ${i + 2}.`,
-        durationSec: g.durationSec,
-        // An empty slot means "bridge from the last clip's final frame" — the chain does that itself.
-        ...(anchors[i]!.url ? { startFrame: anchors[i]!.url } : {}),
-        ...(endOffer && endOffer.capacity > 0 && anchors[i + 1]!.url ? { endFrame: anchors[i + 1]!.url } : {}),
-      }));
+    type Beat = { prompt: string; durationSec: number; startFrame?: string; endFrame?: string; keyframes?: { url: string; atSec: number }[]; timeline?: { atSec: number; note: string }[] };
+    const nativeMax = framePlan?.midShotKeyframes.native ? (framePlan.midShotKeyframes.max ?? 0) : -1;
+    // A CUT splits the row into segments — image A, then image B, no motion between. Each segment
+    // is its own generation (one continuous clip where the model can hold it); the job joins them.
+    const segments: { from: number; to: number }[] = [];
+    let segStart = 0;
+    usedGaps.forEach((g, i) => {
+      if (g.cut && anchors[i + 1]?.url) { segments.push({ from: segStart, to: i + 1 }); segStart = i + 1; }
+    });
+    segments.push({ from: segStart, to: anchors.length - 1 });
+    const beats: Beat[] = [];
+    let oneClip = true;
+    for (const seg of segments) {
+      const segGaps = usedGaps.slice(seg.from, seg.to);
+      const segSec = segGaps.reduce((t, g) => t + g.durationSec, 0);
+      const mids = anchors.slice(seg.from + 1, seg.to).filter((a) => a.url).length;
+      if (nativeMax >= mids && segSec <= maxDuration) {
+        let at = 0;
+        const keyframes: { url: string; atSec: number }[] = [];
+        const timeline: { atSec: number; note: string }[] = [];
+        segGaps.forEach((g, k) => {
+          const i = seg.from + k;
+          // The slot's words, then the camera's move toward the next slot — one line at this second.
+          const here = [anchors[i]?.note?.trim(), g.camera?.trim() ? `camera: ${g.camera.trim()}` : ''].filter(Boolean).join('; ');
+          if (here) timeline.push({ atSec: at, note: here });
+          at += g.durationSec;
+          // The image after this gap is a keyframe at the second the gap ends — unless it is the last.
+          if (k < segGaps.length - 1 && anchors[i + 1]?.url) keyframes.push({ url: anchors[i + 1]!.url, atSec: at });
+        });
+        const endNote = anchors[seg.to]?.note?.trim();
+        if (endNote) timeline.push({ atSec: Math.max(0, segSec - 0.5), note: `ends on: ${endNote}` });
+        const last = anchors[seg.to]?.url;
+        beats.push({
+          prompt: tail || 'The scene unfolds as scripted.',
+          durationSec: segSec,
+          ...(anchors[seg.from]?.url ? { startFrame: anchors[seg.from]!.url } : {}),
+          ...(endOffer && endOffer.capacity > 0 && last ? { endFrame: last } : {}),
+          ...(keyframes.length ? { keyframes } : {}),
+          ...(timeline.length ? { timeline } : {}),
+        });
+      } else {
+        oneClip = false;
+        segGaps.forEach((g, k) => {
+          const i = seg.from + k;
+          beats.push({
+            prompt:
+              [
+                anchors[i]?.note?.trim() ? `Opens on: ${anchors[i]!.note!.trim()}.` : '',
+                g.camera?.trim() ? `Camera: ${g.camera.trim()}.` : '',
+                anchors[i + 1]?.note?.trim() ? `Ends on: ${anchors[i + 1]!.note!.trim()}.` : '',
+                tail,
+              ].filter(Boolean).join(' ') || `From slot ${i + 1} to slot ${i + 2}.`,
+            durationSec: g.durationSec,
+            // An empty slot means "bridge from the last clip's final frame" — the chain does that itself.
+            ...(anchors[i]!.url ? { startFrame: anchors[i]!.url } : {}),
+            ...(endOffer && endOffer.capacity > 0 && anchors[i + 1]!.url ? { endFrame: anchors[i + 1]!.url } : {}),
+          });
+        });
+      }
     }
+    oneClip = oneClip && beats.length === 1;
     setRendering(true);
     setStage('Starting…');
     const runId = `run-${Date.now()}`;
@@ -635,8 +654,9 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
 
   /** What Render will do on THIS model: one continuous clip, or N clips stitched into one. */
   const editorSec = gaps.slice(0, Math.max(0, anchors.length - 1)).reduce((t, g) => t + g.durationSec, 0);
-  const editorOneClip = !!framePlan?.midShotKeyframes.native && (framePlan.midShotKeyframes.max ?? 0) >= Math.max(0, anchors.length - 2) && editorSec <= maxDuration;
-  const renderLabel = anchors.length < 2 ? 'Render' : editorOneClip ? `Render one ${editorSec}s clip` : `Render ${anchors.length - 1} clips → one video`;
+  const editorCuts = gaps.slice(0, Math.max(0, anchors.length - 1)).filter((g, i) => g.cut && anchors[i + 1]?.url).length;
+  const editorOneClip = editorCuts === 0 && !!framePlan?.midShotKeyframes.native && (framePlan.midShotKeyframes.max ?? 0) >= Math.max(0, anchors.length - 2) && editorSec <= maxDuration;
+  const renderLabel = anchors.length < 2 ? 'Render' : editorOneClip ? `Render one ${editorSec}s clip` : editorCuts > 0 ? `Render ${editorCuts + 1} pieces → one video` : `Render ${anchors.length - 1} clips → one video`;
 
   // Long for ONE piece — the honest signal toward Film. A note, never a redirect.
   const runsLong = anchors.length >= 2 && gaps.slice(0, anchors.length - 1).reduce((t, g) => t + g.durationSec, 0) > 30;
