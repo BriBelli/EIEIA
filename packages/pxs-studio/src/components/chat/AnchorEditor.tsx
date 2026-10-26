@@ -33,13 +33,14 @@ export interface Gap {
 const CSS = `
 .pxa { display: flex; flex-direction: column; gap: var(--a2ui-space-4); min-width: 0; }
 /* A flex row that WRAPS — the cards fill the canvas and flow to the next line; nothing scrolls sideways. */
-.pxa-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px 0; padding: 8px 4px 16px; }
+.pxa-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px 16px; padding: 8px 4px 16px; }
 .pxa-anchor { flex: 1 1 240px; max-width: 420px; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: var(--a2ui-radius-lg); background: var(--a2ui-bg-secondary); box-shadow: 0 0 0 1px var(--pxs-border-subtle, var(--a2ui-border)); }
 .pxa-note { width: 100%; min-height: 72px; resize: vertical; padding: 8px 10px; border-radius: var(--a2ui-radius-md); font: inherit; font-size: var(--a2ui-text-sm); line-height: 1.45;
   background: var(--a2ui-bg-tertiary); color: var(--a2ui-text-primary); border: 1px solid var(--pxs-border-subtle, var(--a2ui-border)); }
 .pxa-note::placeholder { color: var(--a2ui-text-tertiary); }
 .pxa-note:focus { outline: none; border-color: var(--a2ui-accent); }
-.pxa-label { display: flex; align-items: center; gap: 8px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; color: var(--a2ui-text-secondary); min-height: 18px; }
+.pxa-label { display: flex; align-items: center; gap: 8px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; color: var(--a2ui-text-secondary); min-height: 26px; }
+.pxa-label .pxa-tools { margin-left: auto; }
 .pxa-n { width: 18px; height: 18px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; color: #fff; background: var(--pxs-brand-primary); }
 .pxa-img { position: relative; aspect-ratio: 16/9; background: var(--a2ui-bg-tertiary); border-radius: var(--a2ui-radius-md); overflow: hidden; border: 1px dashed var(--pxs-border-subtle, var(--a2ui-border)); background: var(--a2ui-bg-secondary);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--a2ui-text-tertiary); font-size: var(--a2ui-text-sm); cursor: pointer; }
@@ -54,7 +55,7 @@ const CSS = `
 .pxa-ico[data-flip='true'] svg { transform: rotate(180deg); }
 
 /* THE GAP — one clip. */
-.pxa-gap { flex: 1 1 200px; max-width: 320px; display: flex; flex-direction: column; gap: 6px; padding: 26px 14px 0; }
+.pxa-gap { flex: 1 1 200px; max-width: 320px; display: flex; flex-direction: column; gap: 6px; padding: 44px 0 0; }
 .pxa-gap-head { display: flex; align-items: center; gap: 6px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--a2ui-text-tertiary); }
 .pxa-gap-line { flex: 1; height: 1px; background: var(--a2ui-border-default); }
 .pxa-gap textarea { width: 100%; min-height: 84px; resize: vertical; padding: 8px 10px; border-radius: var(--a2ui-radius-md); font: inherit; font-size: var(--a2ui-text-sm); line-height: 1.45;
@@ -64,8 +65,8 @@ const CSS = `
 .pxa-dur { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--a2ui-text-tertiary); }
 .pxa-dur input { width: 56px; padding: 4px 6px; border-radius: 6px; font: inherit; font-variant-numeric: tabular-nums; background: var(--a2ui-bg-secondary); color: var(--a2ui-text-primary); border: 1px solid var(--pxs-border-subtle, var(--a2ui-border)); }
 
-.pxa-add { flex: 1 1 240px; max-width: 420px; align-self: flex-start; margin-top: 24px; aspect-ratio: 16/9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-  border-radius: var(--a2ui-radius-md); border: 1px dashed var(--a2ui-border-default); background: none; color: var(--a2ui-text-tertiary); cursor: pointer; font: inherit; font-size: var(--a2ui-text-sm); padding: 0 12px; }
+.pxa-add { flex: 1 1 240px; max-width: 420px; align-self: stretch; min-height: 180px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  border-radius: var(--a2ui-radius-lg); border: 1px dashed var(--a2ui-border-default); background: none; color: var(--a2ui-text-tertiary); cursor: pointer; font: inherit; font-size: var(--a2ui-text-sm); padding: 0 12px; }
 .pxa-add:hover { border-color: var(--a2ui-accent); color: var(--a2ui-text-primary); }
 .pxa-empty { padding: var(--a2ui-space-6) 0; color: var(--a2ui-text-tertiary); font-size: var(--a2ui-text-sm); line-height: 1.6; max-width: 520px; }
 .pxa-foot { font-size: var(--a2ui-text-xs); color: var(--a2ui-text-tertiary); line-height: 1.5; }
@@ -155,13 +156,21 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
         {anchors.map((a, i) => (
           <span key={a.id} style={{ display: 'contents' }}>
             <div className="pxa-anchor">
-              <div className="pxa-label"><span className="pxa-n">{i + 1}</span> {i === 0 ? 'Opens on' : i === anchors.length - 1 ? 'Ends on' : 'Slot'}</div>
+              <div className="pxa-label">
+                <span className="pxa-n">{i + 1}</span> {i === 0 ? 'Opens on' : i === anchors.length - 1 ? 'Ends on' : 'Slot'}
+                <div className="pxa-tools">
+                  <button type="button" className="pxa-ico" data-flip="true" disabled={i === 0} onClick={() => move(i, i - 1)} title="Move earlier"><Icon name="arrow-right" size={13} /></button>
+                  <button type="button" className="pxa-ico" disabled={i === anchors.length - 1} onClick={() => move(i, i + 1)} title="Move later"><Icon name="arrow-right" size={13} /></button>
+                  {a.url ? <button type="button" className="pxa-ico" onClick={() => pick(a.id)} title="Replace the image"><Icon name="refresh-cw" size={13} /></button> : null}
+                  <button type="button" className="pxa-ico" onClick={() => remove(a.id)} title="Remove this slot"><Icon name="x" size={13} /></button>
+                </div>
+              </div>
               <div className="pxa-img" data-filled={!!a.url} onClick={() => { if (!a.url) pick(a.id); }} title={a.url ? undefined : 'Choose an image (optional)'}>
                 {a.url ? (
                   <>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={a.url} alt={`anchor ${i + 1}`} />
-                    <button type="button" className="pxa-x" aria-label="Remove anchor" onClick={(e) => { e.stopPropagation(); remove(a.id); }}>
+                    <button type="button" className="pxa-x" aria-label="Remove image" title="Remove the image — the slot stays" onClick={(e) => { e.stopPropagation(); onChange(anchors.map((x) => (x.id === a.id ? { ...x, url: '' } : x)), gaps); }}>
                       <Icon name="x" size={12} />
                     </button>
                   </>
@@ -176,12 +185,6 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
                 onChange={(e) => onChange(anchors.map((x) => (x.id === a.id ? { ...x, note: e.target.value } : x)), gaps)}
                 aria-label={`Slot ${i + 1} prompt`}
               />
-              <div className="pxa-tools">
-                <button type="button" className="pxa-ico" data-flip="true" disabled={i === 0} onClick={() => move(i, i - 1)} title="Move earlier"><Icon name="arrow-right" size={13} /></button>
-                <button type="button" className="pxa-ico" disabled={i === anchors.length - 1} onClick={() => move(i, i + 1)} title="Move later"><Icon name="arrow-right" size={13} /></button>
-                <span style={{ flex: 1 }} />
-                <button type="button" className="pxa-ico" onClick={() => pick(a.id)} title="Replace the image"><Icon name="refresh-cw" size={13} /></button>
-              </div>
             </div>
 
             {i < anchors.length - 1 ? (
