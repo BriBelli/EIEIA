@@ -25,8 +25,14 @@ export interface Anchor {
   note?: string;
 }
 export interface Gap {
-  /** How long the clip from this slot to the next runs. What happens is on the slots. */
+  /** How long the clip from this slot to the next runs. */
   durationSec: number;
+  /**
+   * The CAMERA between the two slots — how it gets from this image to the next: "a smooth 90°
+   * rotation from the face to the side view", "push in through the swing". The slots say what is
+   * happening; this says how it is shot. It is what makes two stills one move.
+   */
+  camera?: string;
 }
 
 const CSS = `
@@ -54,7 +60,12 @@ const CSS = `
 .pxa-ico[data-flip='true'] svg { transform: rotate(180deg); }
 
 /* THE GAP — one clip. */
-.pxa-gap { flex: 0 0 150px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 120px 0 0; }
+.pxa-gap { flex: 1 1 200px; max-width: 320px; display: flex; flex-direction: column; gap: 8px; padding: 44px 0 0; }
+.pxa-cam { width: 100%; min-height: 84px; resize: vertical; padding: 8px 10px; border-radius: var(--a2ui-radius-md); font: inherit; font-size: var(--a2ui-text-sm); line-height: 1.45;
+  background: var(--a2ui-bg-secondary); color: var(--a2ui-text-primary); border: 1px dashed var(--pxs-border-subtle, var(--a2ui-border)); }
+.pxa-cam::placeholder { color: var(--a2ui-text-tertiary); }
+.pxa-cam:focus { outline: none; border-style: solid; border-color: var(--a2ui-accent); }
+.pxa-cam-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--a2ui-text-tertiary); }
 .pxa-gap-head { display: flex; align-items: center; gap: 6px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--a2ui-text-tertiary); }
 .pxa-gap-line { flex: 1; height: 1px; background: var(--a2ui-border-default); }
 .pxa-dur { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--a2ui-text-tertiary); }
@@ -185,6 +196,14 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
             {i < anchors.length - 1 ? (
               <div className="pxa-gap">
                 <div className="pxa-gap-head"><span className="pxa-gap-line" />clip {i + 1}<span className="pxa-gap-line" /><Icon name="arrow-right" size={12} /></div>
+                <span className="pxa-cam-label">Camera, {i + 1} → {i + 2}</span>
+                <textarea
+                  className="pxa-cam"
+                  value={safeGaps[i]?.camera ?? ''}
+                  placeholder="How the camera gets from this image to the next — e.g. a smooth 90° rotation from the face to the side view"
+                  onChange={(e) => setGap(i, { camera: e.target.value })}
+                  aria-label={`Camera move from slot ${i + 1} to slot ${i + 2}`}
+                />
                 <div className="pxa-dur">
                   Duration
                   <input type="number" min={2} max={maxDurationSec} step={1} value={safeGaps[i]?.durationSec ?? 5} onChange={(e) => setGap(i, { durationSec: Math.max(2, Math.min(maxDurationSec, Math.round(Number(e.target.value) || 5))) })} aria-label={`Duration of clip ${i + 1}`} />

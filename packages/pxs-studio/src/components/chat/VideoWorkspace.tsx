@@ -391,7 +391,8 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
       const timeline: { atSec: number; note: string }[] = [];
       usedGaps.forEach((g, i) => {
         // The slot's own words at its second, then what happens on the way to the next.
-        const here = anchors[i]?.note?.trim();
+        // The slot's words, then the camera's move toward the next slot — one line at this second.
+        const here = [anchors[i]?.note?.trim(), g.camera?.trim() ? `camera: ${g.camera.trim()}` : ''].filter(Boolean).join('; ');
         if (here) timeline.push({ atSec: at, note: here });
         at += g.durationSec;
         // The image after this gap is a keyframe at the second the gap ends — unless it is the last.
@@ -413,6 +414,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
         prompt:
           [
             anchors[i]?.note?.trim() ? `Opens on: ${anchors[i]!.note!.trim()}.` : '',
+            g.camera?.trim() ? `Camera: ${g.camera.trim()}.` : '',
             anchors[i + 1]?.note?.trim() ? `Ends on: ${anchors[i + 1]!.note!.trim()}.` : '',
             tail,
           ].filter(Boolean).join(' ') || `From slot ${i + 1} to slot ${i + 2}.`,
