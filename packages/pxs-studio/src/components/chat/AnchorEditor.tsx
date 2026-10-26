@@ -34,9 +34,8 @@ export interface Gap {
    */
   camera?: string;
   /**
-   * Transition OFF = a HARD CUT: image A, then image B, no motion between. One continuous
-   * generation cannot cut, so a cut splits the row into separate generations at this point,
-   * joined into one video at the end. Needs an image on the next slot to cut TO.
+   * Transition off: no described move between the two slots. With an image on the next slot the
+   * row is rendered as separate pieces at this point and joined; without one it simply flows.
    */
   cut?: boolean;
 }
@@ -76,7 +75,6 @@ const CSS = `
 .pxa-sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--a2ui-text-tertiary); transition: transform .15s ease, background .15s ease; }
 .pxa-sw[data-on='true'] { background: var(--pxs-brand-secondary); box-shadow: none; }
 .pxa-sw[data-on='true']::after { transform: translateX(12px); background: #fff; }
-.pxa-cutnote { font-size: 11px; color: var(--a2ui-text-tertiary); line-height: 1.4; min-height: 84px; display: flex; align-items: center; padding: 8px 10px; border-radius: var(--a2ui-radius-md); border: 1px dashed var(--pxs-border-subtle, var(--a2ui-border)); }
 .pxa-gap-head { display: flex; align-items: center; gap: 6px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--a2ui-text-tertiary); }
 .pxa-gap-line { flex: 1; height: 1px; background: var(--a2ui-border-default); }
 .pxa-dur { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--a2ui-text-tertiary); }
@@ -214,25 +212,19 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
             {i < anchors.length - 1 ? (
               <div className="pxa-gap">
                 <div className="pxa-gap-head"><span className="pxa-gap-line" />clip {i + 1}<span className="pxa-gap-line" /><Icon name="arrow-right" size={12} /></div>
-                <label className="pxa-cam-label" title="On: the camera carries from this image to the next, directed by your words. Off: a hard cut — image A, then image B.">
+                <label className="pxa-cam-label" title="Describe how the camera moves from this slot to the next">
                   <button type="button" className="pxa-sw" role="switch" aria-checked={!safeGaps[i]?.cut} data-on={safeGaps[i]?.cut ? 'false' : 'true'} onClick={() => setGap(i, { cut: !safeGaps[i]?.cut })} aria-label="Transition" />
                   Transition
                 </label>
-                {safeGaps[i]?.cut ? (
-                  <div className="pxa-cutnote">
-                    {anchors[i + 1]?.url
-                      ? `Hard cut to slot ${i + 2}. Rendered as separate pieces and joined.`
-                      : `A cut needs an image on slot ${i + 2}. Without one the camera carries through.`}
-                  </div>
-                ) : (
+                {!safeGaps[i]?.cut ? (
                   <textarea
                     className="pxa-cam"
                     value={safeGaps[i]?.camera ?? ''}
-                    placeholder="How the camera gets from this image to the next — e.g. a smooth 90° rotation from the face to the side view. Empty = the model decides."
+                    placeholder="How the camera moves to the next slot"
                     onChange={(e) => setGap(i, { camera: e.target.value })}
                     aria-label={`Transition from slot ${i + 1} to slot ${i + 2}`}
                   />
-                )}
+                ) : null}
               </div>
             ) : null}
           </span>
@@ -254,11 +246,7 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
         <div className="pxa-foot" style={{ display: 'flex', gap: 12, alignItems: 'baseline' }}>
           <span style={{ flex: 1 }}>
             {anchors.filter((a) => a.url).length}/{anchors.length} images · {safeGaps.length} {safeGaps.length === 1 ? 'clip' : 'clips'} · {total}s total.{' '}
-            {anchors.some((a) => !a.url)
-              ? 'An empty slot is bridged: that clip opens on the frame the one before it ended on.'
-              : endFrameSupported
-                ? 'Each clip starts on its image and lands on the next — the seams are the images, so the piece is continuous.'
-                : `${endFrameWhy ?? 'This model does not take an end frame'} — each clip starts on its image; the landing is asked for in words.`}
+            {endFrameSupported ? '' : `${endFrameWhy ?? 'This model does not take an end image'}.`}
           </span>
           {onClear ? <button type="button" className="pxa-ico" style={{ width: 'auto', padding: '0 8px', fontSize: 11 }} onClick={onClear} title="Clear the editor">Clear</button> : null}
         </div>

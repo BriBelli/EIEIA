@@ -702,7 +702,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
         <div className="pxv-board-head">
           <span className="pxv-label">{view === 'editor' ? 'Editor' : 'Clips'}</span>
           {view === 'clips' && projectClips.length > 0 ? <span className="pxv-why">{projectClips.length} in this project</span> : null}
-          {view === 'editor' ? <span className="pxv-why">images anchor the video · each gap is one clip</span> : null}
+          {view === 'editor' ? <span className="pxv-why">slots in order · one video</span> : null}
           <span style={{ flex: 1 }} />
           <div className="pxv-views" role="tablist" aria-label="Canvas view">
             <button type="button" className="pxv-view" role="tab" aria-selected={view === 'clips'} data-on={view === 'clips' ? 'true' : 'false'} onClick={() => chooseView('clips')}>
