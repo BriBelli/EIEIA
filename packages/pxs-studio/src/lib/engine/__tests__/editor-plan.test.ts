@@ -59,7 +59,7 @@ test('a transition that is OFF says nothing about the camera, even with words ty
   assert.equal(planEditorRender(CAR, gaps, GROK, 'ctx').segments, 1);
 });
 
-test('a transition OFF before a slot WITH an image is a cut: separate pieces, joined', () => {
+test('a transition OFF before a frame WITH an image is a cut straight to it — rendered as separate generations, joined into one video', () => {
   const gaps = [{ transition: true }, { transition: false }, { transition: true }];
   assert.deepEqual(splitAtCuts(CAR, gaps), [{ from: 0, to: 1 }, { from: 2, to: 3 }]);
   const plan = planEditorRender(CAR, gaps, GROK, 'ctx');
@@ -71,7 +71,7 @@ test('a transition OFF before a slot WITH an image is a cut: separate pieces, jo
   assert.equal(plan.beats[1]!.durationSec, 8);
   assert.equal(plan.beats[1]!.startFrame, 'flame.png');
   assert.equal(plan.beats[1]!.endFrame, 'cruise.jpg');
-  assert.equal(renderLabel(plan), 'Render 2 clips → one video');
+  assert.equal(renderLabel(plan), 'Render one 14s video', 'a cut never changes what the button promises: one video');
 });
 
 test('a model with no keyframes gets a chain: one clip per slot, each landing on the next image', () => {
@@ -89,7 +89,7 @@ test('a model with no keyframes gets a chain: one clip per slot, each landing on
   assert.equal(d!.endFrame, undefined);
   assert.deepEqual(plan.beats.map((x) => x.durationSec), [4, 2, 6, 2]);
   assert.match(a!.prompt, /^Opens on: steady cruise\. Ends on: hard downshift, a single backfire pop\. ctx$/);
-  assert.equal(renderLabel(plan), 'Render 4 clips → one video');
+  assert.equal(renderLabel(plan), 'Render one 14s video');
 });
 
 test('two slots on a plain start/end model is ONE generation: start image → end image', () => {
@@ -131,7 +131,7 @@ test('a single slot is a single clip', () => {
   assert.equal(plan.beats.length, 1);
   assert.equal(plan.beats[0]!.startFrame, 'a.png');
   assert.equal(plan.beats[0]!.durationSec, 5);
-  assert.equal(renderLabel(plan), 'Render one 5s clip');
+  assert.equal(renderLabel(plan), 'Render one 5s video');
 });
 
 test('an empty row renders nothing', () => {

@@ -26,7 +26,7 @@ export interface EditorSlot {
 }
 
 export interface EditorGap {
-  /** Default true. Off = nothing is said about the move; with an image on the next frame, a hard cut. */
+  /** Default true. Off = a cut straight to the next frame (no camera move). The result is still one video. */
   transition?: boolean;
   camera?: string;
 }
@@ -180,9 +180,8 @@ export function planEditorRender(slots: EditorSlot[], gaps: EditorGap[], model: 
   return { beats, mode, totalSec, segments: segments.length };
 }
 
-/** What the Render button says it will do. */
+/** What the Render button says it will do — always one video. How many generations it takes to get there is the engine's business. */
 export function renderLabel(plan: EditorPlan): string {
   if (plan.beats.length === 0) return 'Render';
-  if (plan.mode === 'one') return `Render one ${plan.totalSec}s clip`;
-  return `Render ${plan.beats.length} clips → one video`;
+  return `Render one ${plan.totalSec}s video`;
 }
