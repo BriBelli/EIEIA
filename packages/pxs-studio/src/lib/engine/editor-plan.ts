@@ -180,8 +180,8 @@ export function planEditorRender(slots: EditorSlot[], gaps: EditorGap[], model: 
   return { beats, mode, totalSec, segments: segments.length };
 }
 
-/** What the Render button says it will do — always one video. How many generations it takes to get there is the engine's business. */
+/** The Render button — one video, however many generations it takes underneath. */
 export function renderLabel(plan: EditorPlan): string {
-  if (plan.beats.length === 0) return 'Render';
-  return `Render one ${plan.totalSec}s video`;
+  void plan;
+  return 'Render Video';
 }

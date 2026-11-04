@@ -153,9 +153,9 @@ const CSS = `
 .pxv-input:focus { outline: none; border-color: var(--a2ui-accent); }
 
 .pxv-render { position: absolute; right: var(--a2ui-space-5); bottom: var(--a2ui-space-5);
-  height: 44px; padding: 0 20px; border: none; border-radius: var(--a2ui-radius-lg); cursor: pointer;
-  display: inline-flex; align-items: center; gap: 8px; color: #fff; font-family: var(--a2ui-font-family);
-  font-size: var(--a2ui-text-sm); font-weight: var(--a2ui-font-semibold);
+  height: 52px; padding: 0 24px; border: none; border-radius: var(--a2ui-radius-lg); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 10px; color: #fff; font-family: var(--a2ui-font-family);
+  font-size: var(--a2ui-text-base, 16px); font-weight: var(--a2ui-font-semibold);
   background: linear-gradient(135deg, var(--pxs-brand-primary), var(--pxs-brand-secondary)); box-shadow: 0 8px 24px rgba(0,0,0,0.35); }
 .pxv-render:hover { filter: brightness(1.06); }
 .pxv-render:disabled { filter: saturate(0.5); cursor: default; }
@@ -873,11 +873,11 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
 
         {anchors.length >= 1 ? (
           <button type="button" className="pxv-render" disabled={rendering} onClick={() => void renderAnchored()} title="Each gap between two images renders as one clip, then they chain">
-            <Icon name="sparkles" size={16} /> {rendering ? `${stage || 'Rendering'}` : renderLabelText}
+            <Icon name="sparkles" size={18} /> {rendering ? `${stage || 'Rendering'}` : renderLabelText}
           </button>
         ) : (
           <button type="button" className="pxv-render" disabled={rendering || !scene.trim()} onClick={() => void renderClip()}>
-            <Icon name="sparkles" size={16} /> {rendering ? `${stage || 'Rendering'} · ${elapsed}s` : 'Render clip'}
+            <Icon name="sparkles" size={18} /> {rendering ? `${stage || 'Rendering'} · ${elapsed}s` : 'Render Video'}
           </button>
         )}
       </div>

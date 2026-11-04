@@ -71,7 +71,7 @@ test('a transition OFF before a frame WITH an image is a cut straight to it — 
   assert.equal(plan.beats[1]!.durationSec, 8);
   assert.equal(plan.beats[1]!.startFrame, 'flame.png');
   assert.equal(plan.beats[1]!.endFrame, 'cruise.jpg');
-  assert.equal(renderLabel(plan), 'Render one 14s video', 'a cut never changes what the button promises: one video');
+  assert.equal(renderLabel(plan), 'Render Video', 'a cut never changes what the button promises');
 });
 
 test('a model with no keyframes gets a chain: one clip per slot, each landing on the next image', () => {
@@ -89,7 +89,7 @@ test('a model with no keyframes gets a chain: one clip per slot, each landing on
   assert.equal(d!.endFrame, undefined);
   assert.deepEqual(plan.beats.map((x) => x.durationSec), [4, 2, 6, 2]);
   assert.match(a!.prompt, /^Opens on: steady cruise\. Ends on: hard downshift, a single backfire pop\. ctx$/);
-  assert.equal(renderLabel(plan), 'Render one 14s video');
+  assert.equal(renderLabel(plan), 'Render Video');
 });
 
 test('two slots on a plain start/end model is ONE generation: start image → end image', () => {
@@ -131,11 +131,11 @@ test('a single slot is a single clip', () => {
   assert.equal(plan.beats.length, 1);
   assert.equal(plan.beats[0]!.startFrame, 'a.png');
   assert.equal(plan.beats[0]!.durationSec, 5);
-  assert.equal(renderLabel(plan), 'Render one 5s video');
+  assert.equal(renderLabel(plan), 'Render Video');
 });
 
 test('an empty row renders nothing', () => {
   const plan = planEditorRender([], [], GROK, '');
   assert.equal(plan.beats.length, 0);
-  assert.equal(renderLabel(plan), 'Render');
+  assert.equal(renderLabel(plan), 'Render Video');
 });
