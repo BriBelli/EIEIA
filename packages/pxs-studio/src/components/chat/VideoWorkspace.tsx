@@ -877,7 +877,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
           </button>
         ) : (
           <button type="button" className="pxv-render" disabled={rendering || !scene.trim()} onClick={() => void renderClip()}>
-            <Icon name="sparkles" size={18} /> {rendering ? `${stage || 'Rendering'} · ${elapsed}s` : 'Render Video'}
+            <Icon name="sparkles" size={18} /> {rendering ? `${stage || 'Rendering'} · ${elapsed}s` : 'Render video'}
           </button>
         )}
       </div>

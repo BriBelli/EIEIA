@@ -183,5 +183,5 @@ export function planEditorRender(slots: EditorSlot[], gaps: EditorGap[], model: 
 /** The Render button — one video, however many generations it takes underneath. */
 export function renderLabel(plan: EditorPlan): string {
   void plan;
-  return 'Render Video';
+  return 'Render video';
 }
