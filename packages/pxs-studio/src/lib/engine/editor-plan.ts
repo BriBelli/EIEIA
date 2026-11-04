@@ -21,12 +21,12 @@
 export interface EditorSlot {
   url: string;
   note?: string;
-  /** How long this moment plays. Every slot has one, including the last. */
+  /** How long this moment plays. Every frame has one, including the last. */
   durationSec: number;
 }
 
 export interface EditorGap {
-  /** Default true. Off = nothing is said about the move; with an image on the next slot, a hard cut. */
+  /** Default true. Off = nothing is said about the move; with an image on the next frame, a hard cut. */
   transition?: boolean;
   camera?: string;
 }
@@ -50,7 +50,7 @@ export interface PlannedBeat {
 
 export interface EditorPlan {
   beats: PlannedBeat[];
-  /** one = one continuous generation · pieces = several continuous generations joined · chain = one clip per slot joined */
+  /** one = one continuous generation · pieces = several continuous generations joined · chain = one clip per frame joined */
   mode: 'one' | 'pieces' | 'chain';
   totalSec: number;
   segments: number;
@@ -58,7 +58,7 @@ export interface EditorPlan {
 
 const trim = (s: string | undefined) => (s ?? '').trim();
 
-/** Where the row splits: a transition that is off, with an image on the slot after it. */
+/** Where the row splits: a transition that is off, with an image on the frame after it. */
 export function splitAtCuts(slots: EditorSlot[], gaps: EditorGap[]): { from: number; to: number }[] {
   const out: { from: number; to: number }[] = [];
   let from = 0;
@@ -73,7 +73,7 @@ export function splitAtCuts(slots: EditorSlot[], gaps: EditorGap[]): { from: num
   return out;
 }
 
-/** The second each slot starts at, within a run of slots. */
+/** The second each frame starts at, within a run of frames. */
 export function slotStarts(slots: EditorSlot[]): number[] {
   const starts: number[] = [];
   let t = 0;
@@ -84,13 +84,13 @@ export function slotStarts(slots: EditorSlot[]): number[] {
   return starts;
 }
 
-/** The slot's words plus its transition's camera words, as one script line. */
+/** The frame's words plus its transition's camera words, as one script line. */
 function lineFor(slot: EditorSlot, gap: EditorGap | undefined, isLast: boolean): string {
   const cam = !isLast && gap?.transition !== false ? trim(gap?.camera) : '';
   return [trim(slot.note), cam ? `camera: ${cam}` : ''].filter(Boolean).join('; ');
 }
 
-/** One continuous generation for a run of slots. Returns null when the model cannot hold it. */
+/** One continuous generation for a run of frames. Returns null when the model cannot hold it. */
 function planOne(slots: EditorSlot[], gaps: EditorGap[], model: EditorModel, context: string): PlannedBeat | null {
   if (model.keyframesMax === null && slots.length > 2) return null;
   const total = slots.reduce((t, s) => t + s.durationSec, 0);
@@ -103,7 +103,7 @@ function planOne(slots: EditorSlot[], gaps: EditorGap[], model: EditorModel, con
     const s = slots[k]!;
     const at = starts[k]!;
     if (!s.url || at <= 0 || at >= total) continue;
-    // The last slot's image is where the clip lands. On a keyframe model it is ALSO a keyframe at
+    // The last frame's image is where the clip lands. On a keyframe model it is ALSO a keyframe at
     // its start when it has time to play, so the ending holds instead of being a final frame the
     // clip rushes to; where the model takes no end frame, that keyframe is the only way to reach
     // it at all. On a model with no keyframes it is the end frame, full stop.
@@ -133,7 +133,7 @@ function planOne(slots: EditorSlot[], gaps: EditorGap[], model: EditorModel, con
   };
 }
 
-/** One clip per slot, for a run the model cannot hold in one generation. */
+/** One clip per frame, for a run the model cannot hold in one generation. */
 function planChain(slots: EditorSlot[], gaps: EditorGap[], model: EditorModel, context: string): PlannedBeat[] {
   const last = slots.length - 1;
   return slots.map((s, k) => {
@@ -147,7 +147,7 @@ function planChain(slots: EditorSlot[], gaps: EditorGap[], model: EditorModel, c
         context,
       ]
         .filter(Boolean)
-        .join(' ') || `Slot ${k + 1}.`;
+        .join(' ') || `Frame ${k + 1}.`;
     return {
       prompt,
       durationSec: Math.min(s.durationSec, model.maxDurationSec),
@@ -184,6 +184,5 @@ export function planEditorRender(slots: EditorSlot[], gaps: EditorGap[], model: 
 export function renderLabel(plan: EditorPlan): string {
   if (plan.beats.length === 0) return 'Render';
   if (plan.mode === 'one') return `Render one ${plan.totalSec}s clip`;
-  if (plan.mode === 'pieces') return `Render ${plan.beats.length} pieces → one video`;
   return `Render ${plan.beats.length} clips → one video`;
 }

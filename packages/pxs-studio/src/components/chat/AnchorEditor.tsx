@@ -21,15 +21,15 @@ import { Icon } from '../ui';
 export interface Anchor {
   id: string;
   url: string;
-  /** What this moment is — the slot's own prompt. Works with or without an image. */
+  /** What is happening at this frame — its own prompt. Works with or without an image. */
   note?: string;
-  /** How long this moment plays. Every slot has one, including the last. */
+  /** How long this frame plays. Every frame has one, including the last. */
   durationSec: number;
 }
 export interface Gap {
-  /** Default on. Off = nothing is said about the move; with an image on the next slot, the row renders as separate pieces there. */
+  /** Default on. Off = nothing is said about the move; with an image on the next frame, the row renders as separate clips there, joined. */
   transition?: boolean;
-  /** How the camera gets from this slot to the next. */
+  /** How the camera gets from this frame to the next. */
   camera?: string;
 }
 
@@ -155,8 +155,8 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
 
       {anchors.length === 0 ? (
         <div className="pxa-empty">
-          <b style={{ color: 'var(--a2ui-text-primary)' }}>Slots anchor the video.</b> Add a slot for each point the piece passes through, in order, and
-          click a slot to give it an image or leave it empty. Each slot says what is happening and how long it plays. Render the row and it comes back as one video.
+          <b style={{ color: 'var(--a2ui-text-primary)' }}>Frames anchor the video.</b> Add a frame for each point the piece passes through, in order, and
+          click a frame to give it an image or leave it empty. Each frame says what is happening and how long it plays. Render the row and it comes back as one video.
         </div>
       ) : null}
 
@@ -165,12 +165,12 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
           <span key={a.id} style={{ display: 'contents' }}>
             <div className="pxa-anchor">
               <div className="pxa-label">
-                <span className="pxa-n">{i + 1}</span> {i === 0 ? 'Opens on' : i === anchors.length - 1 ? 'Ends on' : 'Slot'}
+                <span className="pxa-n">{i + 1}</span> {i === 0 ? 'Start frame' : i === anchors.length - 1 ? 'End frame' : `Frame ${i + 1}`}
                 <div className="pxa-tools">
                   <button type="button" className="pxa-ico" data-flip="true" disabled={i === 0} onClick={() => move(i, i - 1)} title="Move earlier"><Icon name="arrow-right" size={13} /></button>
                   <button type="button" className="pxa-ico" disabled={i === anchors.length - 1} onClick={() => move(i, i + 1)} title="Move later"><Icon name="arrow-right" size={13} /></button>
                   {a.url ? <button type="button" className="pxa-ico" onClick={() => pick(a.id)} title="Replace the image"><Icon name="refresh-cw" size={13} /></button> : null}
-                  <button type="button" className="pxa-ico" onClick={() => remove(a.id)} title="Remove this slot"><Icon name="x" size={13} /></button>
+                  <button type="button" className="pxa-ico" onClick={() => remove(a.id)} title="Remove this frame"><Icon name="x" size={13} /></button>
                 </div>
               </div>
               <div className="pxa-img" data-filled={!!a.url} onClick={() => { if (!a.url) pick(a.id); }} title={a.url ? undefined : 'Choose an image (optional)'}>
@@ -178,7 +178,7 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
                   <>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={a.url} alt={`anchor ${i + 1}`} />
-                    <button type="button" className="pxa-x" aria-label="Remove image" title="Remove the image — the slot stays" onClick={(e) => { e.stopPropagation(); onChange(anchors.map((x) => (x.id === a.id ? { ...x, url: '' } : x)), gaps); }}>
+                    <button type="button" className="pxa-x" aria-label="Remove image" title="Remove the image — the frame stays" onClick={(e) => { e.stopPropagation(); onChange(anchors.map((x) => (x.id === a.id ? { ...x, url: '' } : x)), gaps); }}>
                       <Icon name="x" size={12} />
                     </button>
                   </>
@@ -191,11 +191,11 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
                 value={a.note ?? ''}
                 placeholder={i === 0 ? 'What is happening as it opens…' : i === anchors.length - 1 ? 'What it ends on…' : 'What is happening at this moment…'}
                 onChange={(e) => onChange(anchors.map((x) => (x.id === a.id ? { ...x, note: e.target.value } : x)), gaps)}
-                aria-label={`Slot ${i + 1} prompt`}
+                aria-label={`Frame ${i + 1} prompt`}
               />
               <div className="pxa-dur">
                 Duration
-                <input type="number" min={1} max={maxDurationSec} step={1} value={a.durationSec} onChange={(e) => setSlot(a.id, { durationSec: Math.max(1, Math.min(maxDurationSec, Math.round(Number(e.target.value) || 1))) })} aria-label={`How long slot ${i + 1} plays`} />
+                <input type="number" min={1} max={maxDurationSec} step={1} value={a.durationSec} onChange={(e) => setSlot(a.id, { durationSec: Math.max(1, Math.min(maxDurationSec, Math.round(Number(e.target.value) || 1))) })} aria-label={`How long frame ${i + 1} plays`} />
                 s
               </div>
             </div>
@@ -203,7 +203,7 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
             {i < anchors.length - 1 ? (
               <div className="pxa-gap">
                 <div className="pxa-gap-head"><span className="pxa-gap-line" /><Icon name="arrow-right" size={12} /></div>
-                <label className="pxa-cam-label" title="Describe how the camera moves from this slot to the next">
+                <label className="pxa-cam-label" title="Describe how the camera moves from this frame to the next">
                   <button type="button" className="pxa-sw" role="switch" aria-checked={safeGaps[i]?.transition !== false} data-on={safeGaps[i]?.transition !== false ? 'true' : 'false'} onClick={() => setGap(i, { transition: safeGaps[i]?.transition === false })} aria-label="Transition" />
                   Transition
                 </label>
@@ -211,25 +211,25 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
                   <textarea
                     className="pxa-cam"
                     value={safeGaps[i]?.camera ?? ''}
-                    placeholder="How the camera moves to the next slot"
+                    placeholder="How the camera moves to the next frame"
                     onChange={(e) => setGap(i, { camera: e.target.value })}
-                    aria-label={`Transition from slot ${i + 1} to slot ${i + 2}`}
+                    aria-label={`Transition from frame ${i + 1} to frame ${i + 2}`}
                   />
                 ) : null}
               </div>
             ) : null}
           </span>
         ))}
-        {/* ONE action: add a slot. It is empty until you click it and choose an image — and it can
+        {/* ONE action: add a frame. It is empty until you click it and choose an image — and it can
             stay empty, meaning the clip before it lands where it lands. */}
         <button
           type="button"
           className="pxa-add"
           onClick={() => { const next = [...anchors, { id: newId(), url: '', durationSec: defaultSec }]; onChange(next, fit(next, gaps)); }}
-          title="Add a slot — click it to choose an image, or leave it empty"
+          title="Add a frame — click it to choose an image, or leave it empty"
         >
           <Icon name="plus" size={18} />
-          <span>Add slot</span>
+          <span>Add frame</span>
         </button>
       </div>
 

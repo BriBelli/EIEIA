@@ -643,7 +643,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
         <div className="pxv-board-head">
           <span className="pxv-label">{view === 'editor' ? 'Editor' : 'Clips'}</span>
           {view === 'clips' && projectClips.length > 0 ? <span className="pxv-why">{projectClips.length} in this project</span> : null}
-          {view === 'editor' ? <span className="pxv-why">slots in order · one video</span> : null}
+          {view === 'editor' ? <span className="pxv-why">frames in order · one video</span> : null}
           <span style={{ flex: 1 }} />
           <div className="pxv-views" role="tablist" aria-label="Canvas view">
             <button type="button" className="pxv-view" role="tab" aria-selected={view === 'clips'} data-on={view === 'clips' ? 'true' : 'false'} onClick={() => chooseView('clips')}>
@@ -780,13 +780,13 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
 
           {/* DURATION */}
           <div className="pxv-card">
-            <div className="pxv-card-label">Duration <span className="pxv-card-hint">{anchors.length >= 1 ? 'set per slot in the editor' : `up to ${maxDuration}s on this model`}</span></div>
+            <div className="pxv-card-label">Duration <span className="pxv-card-hint">{anchors.length >= 1 ? 'set per frame in the editor' : `up to ${maxDuration}s on this model`}</span></div>
             {anchors.length >= 1 ? (
               // Anchored: the length is the SUM of the clips, each set in the editor. A slider here
               // would be a second control for the same number, pointing at nothing.
               <div className="pxv-dur">
                 <span className="pxv-dur-val">{editorSec}s</span>
-                <span className="pxv-why">{anchors.map((a) => `${a.durationSec}s`).join(' + ')} · {anchors.length} {anchors.length === 1 ? 'slot' : 'slots'}</span>
+                <span className="pxv-why">{anchors.map((a) => `${a.durationSec}s`).join(' + ')} · {anchors.length} {anchors.length === 1 ? 'frame' : 'frames'}</span>
               </div>
             ) : (
             <div className="pxv-dur">

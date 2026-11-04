@@ -71,7 +71,7 @@ test('a transition OFF before a slot WITH an image is a cut: separate pieces, jo
   assert.equal(plan.beats[1]!.durationSec, 8);
   assert.equal(plan.beats[1]!.startFrame, 'flame.png');
   assert.equal(plan.beats[1]!.endFrame, 'cruise.jpg');
-  assert.equal(renderLabel(plan), 'Render 2 pieces → one video');
+  assert.equal(renderLabel(plan), 'Render 2 clips → one video');
 });
 
 test('a model with no keyframes gets a chain: one clip per slot, each landing on the next image', () => {
