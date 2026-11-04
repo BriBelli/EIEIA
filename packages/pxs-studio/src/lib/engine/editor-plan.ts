@@ -5,7 +5,7 @@
  *   A SLOT is a moment: an image (optional), words (what is happening), and how long it plays.
  *   Between two slots is a TRANSITION: on, with words for how the camera gets from one to the next;
  *   or off, meaning nothing is said about the move.
- *   The row is ONE video.
+ *   The row is ONE video — two frames or twenty. To make another video, start another row.
  *
  * HOW IT RENDERS
  *   One generation when the model can hold it: the first slot's image opens the clip, each later
@@ -14,8 +14,6 @@
  *   Otherwise a chain — one clip per slot, each opening on its image (or on the frame the previous
  *   clip ended on) and landing on the next slot's image where the model takes an end frame — joined
  *   into one video when it finishes.
- *   A transition that is OFF, with an image on the next slot, splits the row into separate pieces
- *   at that point (a continuous generation cannot cut); the pieces are joined into one video.
  */
 
 export interface EditorSlot {
@@ -26,7 +24,7 @@ export interface EditorSlot {
 }
 
 export interface EditorGap {
-  /** Default true. Off = a cut straight to the next frame (no camera move). The result is still one video. */
+  /** Default true. Off = no custom camera words for this move. Nothing else changes. */
   transition?: boolean;
   camera?: string;
 }
@@ -50,28 +48,12 @@ export interface PlannedBeat {
 
 export interface EditorPlan {
   beats: PlannedBeat[];
-  /** one = one continuous generation · pieces = several continuous generations joined · chain = one clip per frame joined */
-  mode: 'one' | 'pieces' | 'chain';
+  /** one = one continuous generation · chain = one clip per frame, joined into one video */
+  mode: 'one' | 'chain';
   totalSec: number;
-  segments: number;
 }
 
 const trim = (s: string | undefined) => (s ?? '').trim();
-
-/** Where the row splits: a transition that is off, with an image on the frame after it. */
-export function splitAtCuts(slots: EditorSlot[], gaps: EditorGap[]): { from: number; to: number }[] {
-  const out: { from: number; to: number }[] = [];
-  let from = 0;
-  for (let i = 0; i < slots.length - 1; i++) {
-    const off = gaps[i]?.transition === false;
-    if (off && slots[i + 1]?.url) {
-      out.push({ from, to: i });
-      from = i + 1;
-    }
-  }
-  out.push({ from, to: slots.length - 1 });
-  return out;
-}
 
 /** The second each frame starts at, within a run of frames. */
 export function slotStarts(slots: EditorSlot[]): number[] {
@@ -161,23 +143,10 @@ function planChain(slots: EditorSlot[], gaps: EditorGap[], model: EditorModel, c
 export function planEditorRender(slots: EditorSlot[], gaps: EditorGap[], model: EditorModel, context: string): EditorPlan {
   const ctx = trim(context);
   const totalSec = slots.reduce((t, s) => t + s.durationSec, 0);
-  if (slots.length === 0) return { beats: [], mode: 'one', totalSec: 0, segments: 0 };
-
-  const segments = splitAtCuts(slots, gaps);
-  const beats: PlannedBeat[] = [];
-  let everyOne = true;
-  for (const seg of segments) {
-    const run = slots.slice(seg.from, seg.to + 1);
-    const runGaps = gaps.slice(seg.from, seg.to);
-    const one = planOne(run, runGaps, model, ctx);
-    if (one) beats.push(one);
-    else {
-      everyOne = false;
-      beats.push(...planChain(run, runGaps, model, ctx));
-    }
-  }
-  const mode: EditorPlan['mode'] = beats.length === 1 ? 'one' : everyOne ? 'pieces' : 'chain';
-  return { beats, mode, totalSec, segments: segments.length };
+  if (slots.length === 0) return { beats: [], mode: 'one', totalSec: 0 };
+  const one = planOne(slots, gaps, model, ctx);
+  if (one) return { beats: [one], mode: 'one', totalSec };
+  return { beats: planChain(slots, gaps, model, ctx), mode: 'chain', totalSec };
 }
 
 /** The Render button — one video, however many generations it takes underneath. */

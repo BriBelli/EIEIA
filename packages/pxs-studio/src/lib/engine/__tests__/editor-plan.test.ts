@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planEditorRender, renderLabel, slotStarts, splitAtCuts, type EditorModel, type EditorSlot } from '../editor-plan';
+import { planEditorRender, renderLabel, slotStarts, type EditorModel, type EditorSlot } from '../editor-plan';
 
 const GROK: EditorModel = { keyframesMax: 4, maxDurationSec: 15, endFrame: true };
 const KLING: EditorModel = { keyframesMax: null, maxDurationSec: 15, endFrame: true };
@@ -51,27 +51,14 @@ test('a transition with camera words rides on the slot it leaves', () => {
   assert.equal(b.timeline![0]!.note, 'steady cruise; camera: drone eases to rear three-quarter');
 });
 
-test('a transition that is OFF says nothing about the camera, even with words typed', () => {
-  const gaps = [{ transition: false, camera: 'ignored' }, { transition: true }, { transition: true }];
-  const b = planEditorRender(CAR, gaps, GROK, 'ctx').beats[0]!;
-  // Slot 2 has no image, so there is no cut — just no camera words.
-  assert.equal(b.timeline![0]!.note, 'steady cruise');
-  assert.equal(planEditorRender(CAR, gaps, GROK, 'ctx').segments, 1);
-});
-
-test('a transition OFF before a frame WITH an image is a cut straight to it — rendered as separate generations, joined into one video', () => {
-  const gaps = [{ transition: true }, { transition: false }, { transition: true }];
-  assert.deepEqual(splitAtCuts(CAR, gaps), [{ from: 0, to: 1 }, { from: 2, to: 3 }]);
+test('a transition that is OFF only drops the camera words — the row is still ONE generation, images and all', () => {
+  const gaps = [{ transition: false, camera: 'ignored' }, { transition: false }, { transition: false }];
   const plan = planEditorRender(CAR, gaps, GROK, 'ctx');
-  assert.equal(plan.mode, 'pieces');
-  assert.equal(plan.beats.length, 2);
-  assert.equal(plan.beats[0]!.durationSec, 6);
-  assert.equal(plan.beats[0]!.startFrame, 'cruise.jpg');
-  assert.equal(plan.beats[0]!.endFrame, undefined, 'the piece before a cut lands where it lands — slot 2 has no image');
-  assert.equal(plan.beats[1]!.durationSec, 8);
-  assert.equal(plan.beats[1]!.startFrame, 'flame.png');
-  assert.equal(plan.beats[1]!.endFrame, 'cruise.jpg');
-  assert.equal(renderLabel(plan), 'Render video', 'a cut never changes what the button promises');
+  assert.equal(plan.mode, 'one');
+  assert.equal(plan.beats.length, 1);
+  assert.equal(plan.beats[0]!.timeline![0]!.note, 'steady cruise');
+  assert.deepEqual(plan.beats[0]!.keyframes, [{ url: 'flame.png', atSec: 6 }, { url: 'cruise.jpg', atSec: 12 }]);
+  assert.equal(renderLabel(plan), 'Render video');
 });
 
 test('a model with no keyframes gets a chain: one clip per slot, each landing on the next image', () => {

@@ -27,7 +27,7 @@ export interface Anchor {
   durationSec: number;
 }
 export interface Gap {
-  /** Default on. Off = a cut straight to the next frame. The result is still one video. */
+  /** Default on. Off = no custom camera words for this move. */
   transition?: boolean;
   /** How the camera gets from this frame to the next. */
   camera?: string;
@@ -203,7 +203,7 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
             {i < anchors.length - 1 ? (
               <div className="pxa-gap">
                 <div className="pxa-gap-head"><span className="pxa-gap-line" /><Icon name="arrow-right" size={12} /></div>
-                <label className="pxa-cam-label" title="On: describe how the camera moves to the next frame. Off: cut straight to it.">
+                <label className="pxa-cam-label" title="Describe how the camera moves to the next frame">
                   <button type="button" className="pxa-sw" role="switch" aria-checked={safeGaps[i]?.transition !== false} data-on={safeGaps[i]?.transition !== false ? 'true' : 'false'} onClick={() => setGap(i, { transition: safeGaps[i]?.transition === false })} aria-label="Transition" />
                   Transition
                 </label>
