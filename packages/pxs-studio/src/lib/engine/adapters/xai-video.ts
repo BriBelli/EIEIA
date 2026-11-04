@@ -121,8 +121,13 @@ class XaiVideoExecutor implements VideoExecutor {
         return;
       }
       requestId = (JSON.parse(text) as { request_id?: string }).request_id ?? '';
-    } catch {
-      yield { type: 'error', reason: 'transport' };
+    } catch (err) {
+      // Say WHAT dropped. A bare "transport" sent Brian hunting for a request bug when the request
+      // was fine and the connection was not; the same body went through a minute later.
+      const cause = (err as { cause?: { message?: string; code?: string } })?.cause;
+      const detail = [err instanceof Error ? err.message : String(err), cause?.code, cause?.message].filter(Boolean).join(' — ');
+      console.warn(`[xai-video] submit failed: ${detail}`);
+      yield { type: 'error', reason: 'transport', detail: `The connection to xAI dropped while sending (${detail.slice(0, 160)}). Nothing was charged — press Render again.` };
       return;
     }
     if (!requestId) {
