@@ -42,9 +42,13 @@ export async function GET(req: Request) {
       openedOn: a.parent_asset_id ?? undefined,
     });
 
+    // The parts of a JOINED video are its lineage, not videos of their own: the user asked for one
+    // video and should see one. They stay in Assets; here only the piece shows.
+    const joinedParts = new Set(videos.filter((a) => /clips joined/.test(a.model_label ?? '')).flatMap((a) => a.reference_asset_ids ?? []));
+
     return Response.json(
       {
-        clips: videos.filter((a) => !isScene(a)).map(shape),
+        clips: videos.filter((a) => !isScene(a) && !joinedParts.has(a.id)).map(shape),
         scenes: videos.filter(isScene).map((a) => ({ ...shape(a), fromClips: a.reference_asset_ids ?? [] })),
       },
       { headers: { 'Cache-Control': 'no-store' } },
