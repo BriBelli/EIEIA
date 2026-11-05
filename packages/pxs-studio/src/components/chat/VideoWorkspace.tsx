@@ -217,7 +217,6 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
   const endOffer = framePlan?.offers.find((o) => o.slot === 'end');
   /** The facts the editor plans against — what THIS model can hold in one generation. */
   const editorModel: EditorModel = {
-    keyframesMax: framePlan?.midShotKeyframes.native ? (framePlan.midShotKeyframes.max ?? 0) : null,
     maxDurationSec: maxDuration,
     endFrame: !!endOffer && endOffer.capacity > 0,
   };
@@ -384,7 +383,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     const tail = [scene.trim(), framingWords ? `Camera: ${framingWords}.` : ''].filter(Boolean).join(' ');
     const plan = planEditorRender(anchors, gaps, editorModel, tail);
     const beats = plan.beats;
-    const oneClip = plan.mode === 'one';
+    if (beats.length === 0) return;
     setRendering(true);
     setStage('Starting…');
     const runId = `run-${Date.now()}`;
@@ -392,7 +391,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     setPending(beats.map((b, i) => ({
       id: `${runId}-${i}`,
       thumb: anchors[i]?.url || anchors.find((a) => a.url)?.url,
-      label: oneClip ? `One ${b.durationSec}s clip · ${anchors.filter((a) => a.url).length} images` : `Clip ${i + 1} of ${beats.length} · ${b.durationSec}s`,
+      label: `Clip ${i + 1} of ${beats.length} · ${b.durationSec}s`,
       state: i === 0 ? 'rendering' : 'queued',
       startedAt: i === 0 ? startedAt : undefined,
     })));
@@ -786,7 +785,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
               // would be a second control for the same number, pointing at nothing.
               <div className="pxv-dur">
                 <span className="pxv-dur-val">{editorSec}s</span>
-                <span className="pxv-why">{anchors.map((a) => `${a.durationSec}s`).join(' + ')} · {anchors.length} {anchors.length === 1 ? 'frame' : 'frames'}</span>
+                <span className="pxv-why">{editorPlan.beats.map((b) => `${b.durationSec}s`).join(' + ')} · {editorPlan.beats.length} {editorPlan.beats.length === 1 ? 'clip' : 'clips'}</span>
               </div>
             ) : (
             <div className="pxv-dur">

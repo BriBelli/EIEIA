@@ -21,9 +21,9 @@ import { Icon } from '../ui';
 export interface Anchor {
   id: string;
   url: string;
-  /** What is happening at this frame — its own prompt. Works with or without an image. */
+  /** What happens from this frame to the next; on the last frame, what it ends on. */
   note?: string;
-  /** How long this frame plays. Every frame has one, including the last. */
+  /** Length of the clip from this frame to the next. Unused on the last frame. */
   durationSec: number;
 }
 export interface Gap {
@@ -99,7 +99,7 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
 
   /** Gaps follow anchors: always exactly anchors.length − 1, kept by position. */
   const fit = (a: Anchor[], g: Gap[]): Gap[] => Array.from({ length: Math.max(0, a.length - 1) }, (_, i) => g[i] ?? { transition: true });
-  const defaultSec = Math.min(4, maxDurationSec);
+  const defaultSec = Math.min(5, maxDurationSec);
 
   const pick = (replace?: string) => {
     pending.current = { replace };
@@ -145,7 +145,7 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
   const setGap = (i: number, change: Partial<Gap>) => onChange(anchors, fit(anchors, gaps).map((g, k) => (k === i ? { ...g, ...change } : g)));
 
   const safeGaps = fit(anchors, gaps);
-  const total = anchors.reduce((t, a) => t + a.durationSec, 0);
+  const total = anchors.slice(0, -1).reduce((t, a) => t + a.durationSec, 0);
   const setSlot = (id: string, change: Partial<Anchor>) => onChange(anchors.map((x) => (x.id === id ? { ...x, ...change } : x)), gaps);
 
   return (
@@ -189,15 +189,17 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
               <textarea
                 className="pxa-note"
                 value={a.note ?? ''}
-                placeholder={i === 0 ? 'What is happening as it opens…' : i === anchors.length - 1 ? 'What it ends on…' : 'What is happening at this moment…'}
+                placeholder={i === anchors.length - 1 ? 'What it ends on…' : `What happens from this frame to frame ${i + 2}…`}
                 onChange={(e) => onChange(anchors.map((x) => (x.id === a.id ? { ...x, note: e.target.value } : x)), gaps)}
                 aria-label={`Frame ${i + 1} prompt`}
               />
-              <div className="pxa-dur">
-                Duration
-                <input type="number" min={1} max={maxDurationSec} step={1} value={a.durationSec} onChange={(e) => setSlot(a.id, { durationSec: Math.max(1, Math.min(maxDurationSec, Math.round(Number(e.target.value) || 1))) })} aria-label={`How long frame ${i + 1} plays`} />
-                s
-              </div>
+              {i < anchors.length - 1 ? (
+                <div className="pxa-dur">
+                  Clip {i + 1} duration
+                  <input type="number" min={1} max={maxDurationSec} step={1} value={a.durationSec} onChange={(e) => setSlot(a.id, { durationSec: Math.max(1, Math.min(maxDurationSec, Math.round(Number(e.target.value) || 1))) })} aria-label={`Duration of the clip from frame ${i + 1} to frame ${i + 2}`} />
+                  s
+                </div>
+              ) : null}
             </div>
 
             {i < anchors.length - 1 ? (

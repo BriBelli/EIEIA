@@ -1,128 +1,85 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planEditorRender, renderLabel, slotStarts, type EditorModel, type EditorSlot } from '../editor-plan';
+import { clipDurations, planEditorRender, renderLabel, type EditorModel, type EditorSlot } from '../editor-plan';
 
-const GROK: EditorModel = { keyframesMax: 4, maxDurationSec: 15, endFrame: true };
-const KLING: EditorModel = { keyframesMax: null, maxDurationSec: 15, endFrame: true };
-const FLUX: EditorModel = { keyframesMax: 10, maxDurationSec: 20, endFrame: false };
+const GROK: EditorModel = { maxDurationSec: 15, endFrame: true };
+const FLUX: EditorModel = { maxDurationSec: 20, endFrame: false };
 
-// The car: cruise · (no image) pop · flame · cruise — every slot plays.
+// The car, the fight-scene way: every consecutive pair of frames is one short clip.
 const CAR: EditorSlot[] = [
-  { url: 'cruise.jpg', note: 'steady cruise', durationSec: 4 },
-  { url: '', note: 'hard downshift, a single backfire pop', durationSec: 2 },
-  { url: 'flame.png', note: 'the flame dies out, the car pulls hard', durationSec: 6 },
-  { url: 'cruise.jpg', note: 'settles', durationSec: 2 },
+  { url: 'cruise.jpg', note: 'steady cruise, then a hard downshift', durationSec: 5 },
+  { url: 'flame.png', note: 'a single backfire pop, the flame dies out, the car pulls hard', durationSec: 5 },
+  { url: 'cruise.jpg', note: 'settled at speed', durationSec: 5 },
 ];
-const ON = [{ transition: true }, { transition: true }, { transition: true }];
+const ON = [{ transition: true }, { transition: true }];
 
-test('every slot has a duration and the total is their sum — the last slot plays too', () => {
+test('consecutive frames make a clip: start image → end image, the words are what happens between', () => {
   const plan = planEditorRender(CAR, ON, GROK, 'ctx');
-  assert.equal(plan.totalSec, 14);
-  assert.deepEqual(slotStarts(CAR), [0, 4, 6, 12]);
-});
-
-test('one generation on a keyframe model: first image opens, images are keyframes at their starts, last image lands AND holds', () => {
-  const plan = planEditorRender(CAR, ON, GROK, 'ctx');
-  assert.equal(plan.mode, 'one');
-  assert.equal(plan.beats.length, 1);
-  const b = plan.beats[0]!;
-  assert.equal(b.durationSec, 14);
-  assert.equal(b.startFrame, 'cruise.jpg');
-  assert.equal(b.endFrame, 'cruise.jpg');
-  // The empty slot contributes no keyframe; the flame lands at 0:06; the last image is a keyframe
-  // at 0:12 so the ending HOLDS for its 2 seconds rather than being rushed to at 0:14.
-  assert.deepEqual(b.keyframes, [{ url: 'flame.png', atSec: 6 }, { url: 'cruise.jpg', atSec: 12 }]);
-  assert.equal(b.prompt, 'ctx');
-});
-
-test('the script: each slot speaks at its own second; the empty slot speaks too', () => {
-  const b = planEditorRender(CAR, ON, GROK, 'ctx').beats[0]!;
-  assert.deepEqual(b.timeline, [
-    { atSec: 0, note: 'steady cruise' },
-    { atSec: 4, note: 'hard downshift, a single backfire pop' },
-    { atSec: 6, note: 'the flame dies out, the car pulls hard' },
-    { atSec: 12, note: 'settles' },
-  ]);
-});
-
-test('a transition with camera words rides on the slot it leaves', () => {
-  const gaps = [{ transition: true, camera: 'drone eases to rear three-quarter' }, { transition: true }, { transition: true }];
-  const b = planEditorRender(CAR, gaps, GROK, 'ctx').beats[0]!;
-  assert.equal(b.timeline![0]!.note, 'steady cruise; camera: drone eases to rear three-quarter');
-});
-
-test('a transition that is OFF only drops the camera words — the row is still ONE generation, images and all', () => {
-  const gaps = [{ transition: false, camera: 'ignored' }, { transition: false }, { transition: false }];
-  const plan = planEditorRender(CAR, gaps, GROK, 'ctx');
-  assert.equal(plan.mode, 'one');
-  assert.equal(plan.beats.length, 1);
-  assert.equal(plan.beats[0]!.timeline![0]!.note, 'steady cruise');
-  assert.deepEqual(plan.beats[0]!.keyframes, [{ url: 'flame.png', atSec: 6 }, { url: 'cruise.jpg', atSec: 12 }]);
-  assert.equal(renderLabel(plan), 'Render video');
-});
-
-test('a model with no keyframes gets a chain: one clip per slot, each landing on the next image', () => {
-  const plan = planEditorRender(CAR, ON, KLING, 'ctx');
-  assert.equal(plan.mode, 'chain');
-  assert.equal(plan.beats.length, 4);
-  const [a, b, c, d] = plan.beats;
+  assert.equal(plan.beats.length, 2, 'three frames, two clips');
+  const [a, b] = plan.beats;
   assert.equal(a!.startFrame, 'cruise.jpg');
-  assert.equal(a!.endFrame, undefined, 'slot 2 has no image to land on');
-  assert.equal(b!.startFrame, undefined, 'the empty slot opens on the frame the previous clip ended on');
-  assert.equal(b!.endFrame, 'flame.png');
-  assert.equal(c!.startFrame, 'flame.png');
-  assert.equal(c!.endFrame, 'cruise.jpg');
-  assert.equal(d!.startFrame, 'cruise.jpg');
-  assert.equal(d!.endFrame, undefined);
-  assert.deepEqual(plan.beats.map((x) => x.durationSec), [4, 2, 6, 2]);
-  assert.match(a!.prompt, /^Opens on: steady cruise\. Ends on: hard downshift, a single backfire pop\. ctx$/);
-  assert.equal(renderLabel(plan), 'Render video');
+  assert.equal(a!.endFrame, 'flame.png');
+  assert.equal(b!.startFrame, 'flame.png');
+  assert.equal(b!.endFrame, 'cruise.jpg');
+  assert.equal(a!.prompt, 'steady cruise, then a hard downshift. ctx.');
 });
 
-test('two slots on a plain start/end model is ONE generation: start image → end image', () => {
-  const two: EditorSlot[] = [{ url: 'a.png', note: 'a', durationSec: 5 }, { url: 'b.png', note: 'b', durationSec: 1 }];
-  const plan = planEditorRender(two, [{ transition: true }], KLING, '');
-  assert.equal(plan.mode, 'one');
-  const b = plan.beats[0]!;
-  assert.equal(b.durationSec, 6);
-  assert.equal(b.startFrame, 'a.png');
-  assert.equal(b.endFrame, 'b.png');
-  assert.equal(b.keyframes, undefined, 'a model with no keyframes lands on the end frame, full stop');
-  assert.equal(b.prompt, 'The scene unfolds as scripted.');
+test("a frame's duration is the length of the clip that leaves it; the last frame has none", () => {
+  assert.deepEqual(clipDurations(CAR, 15), [5, 5]);
+  assert.equal(planEditorRender(CAR, ON, GROK, '').totalSec, 10);
+  const long = CAR.map((s) => ({ ...s, durationSec: 40 }));
+  assert.deepEqual(clipDurations(long, 15), [15, 15], 'clamped to what the model takes');
 });
 
-test('too long for one generation falls back to a chain', () => {
-  const long = CAR.map((s) => ({ ...s, durationSec: 5 }));
-  const plan = planEditorRender(long, ON, GROK, 'ctx');
-  assert.equal(plan.totalSec, 20);
-  assert.equal(plan.mode, 'chain');
-  assert.equal(plan.beats.length, 4);
+test("the last clip is told what it ends on, from the end frame's words", () => {
+  const plan = planEditorRender(CAR, ON, GROK, 'ctx');
+  assert.equal(plan.beats[1]!.prompt, 'a single backfire pop, the flame dies out, the car pulls hard. Ends on settled at speed. ctx.');
+  assert.doesNotMatch(plan.beats[0]!.prompt, /Ends on/, 'only the last clip');
 });
 
-test('more mid images than the model takes falls back to a chain', () => {
-  const many: EditorSlot[] = Array.from({ length: 7 }, (_, i) => ({ url: `${i}.png`, note: '', durationSec: 2 }));
-  const plan = planEditorRender(many, many.slice(1).map(() => ({ transition: true })), GROK, '');
-  assert.equal(plan.mode, 'chain');
+test('transition words ride with the clip they describe; off adds nothing', () => {
+  const on = planEditorRender(CAR, [{ transition: true, camera: 'drone eases behind the car' }, { transition: true }], GROK, '');
+  assert.equal(on.beats[0]!.prompt, 'steady cruise, then a hard downshift. drone eases behind the car.');
+  const off = planEditorRender(CAR, [{ transition: false, camera: 'ignored' }, { transition: true }], GROK, '');
+  assert.equal(off.beats[0]!.prompt, 'steady cruise, then a hard downshift.');
+  assert.equal(off.beats.length, 2, 'a switch never changes the clips');
 });
 
-test('a model with keyframes but no end frame reaches the last image as a keyframe', () => {
-  const plan = planEditorRender(CAR, ON, FLUX, 'ctx');
-  assert.equal(plan.mode, 'one');
-  const b = plan.beats[0]!;
-  assert.equal(b.endFrame, undefined);
-  assert.deepEqual(b.keyframes, [{ url: 'flame.png', atSec: 6 }, { url: 'cruise.jpg', atSec: 12 }]);
+test('a frame with no image: the clip before lands where it lands, the clip after opens on the bridged frame', () => {
+  const slots: EditorSlot[] = [
+    { url: 'a.png', note: 'cruise', durationSec: 4 },
+    { url: '', note: 'the pop', durationSec: 3 },
+    { url: 'c.png', note: 'pull away', durationSec: 5 },
+    { url: 'd.png', note: '', durationSec: 1 },
+  ];
+  const plan = planEditorRender(slots, [{}, {}, {}], GROK, '');
+  const [a, b, c] = plan.beats;
+  assert.equal(a!.endFrame, undefined);
+  assert.equal(b!.startFrame, undefined, 'bridged by the chain');
+  assert.equal(b!.endFrame, 'c.png');
+  assert.equal(c!.startFrame, 'c.png');
+  assert.equal(c!.endFrame, 'd.png');
 });
 
-test('a single slot is a single clip', () => {
-  const plan = planEditorRender([{ url: 'a.png', note: 'hold', durationSec: 5 }], [], KLING, 'ctx');
-  assert.equal(plan.beats.length, 1);
-  assert.equal(plan.beats[0]!.startFrame, 'a.png');
-  assert.equal(plan.beats[0]!.durationSec, 5);
-  assert.equal(renderLabel(plan), 'Render video');
+test('a model with no end-frame control gets the start image and the words only', () => {
+  const plan = planEditorRender(CAR, ON, FLUX, '');
+  assert.equal(plan.beats[0]!.startFrame, 'cruise.jpg');
+  assert.equal(plan.beats[0]!.endFrame, undefined);
 });
 
-test('an empty row renders nothing', () => {
-  const plan = planEditorRender([], [], GROK, '');
-  assert.equal(plan.beats.length, 0);
-  assert.equal(renderLabel(plan), 'Render video');
+test('two frames is one clip; one frame is nothing', () => {
+  const two = planEditorRender(CAR.slice(0, 2), [{}], GROK, 'ctx');
+  assert.equal(two.beats.length, 1);
+  assert.equal(two.beats[0]!.prompt, 'steady cruise, then a hard downshift. Ends on a single backfire pop, the flame dies out, the car pulls hard. ctx.');
+  assert.equal(planEditorRender(CAR.slice(0, 1), [], GROK, '').beats.length, 0);
+});
+
+test('punctuation: each part ends once, never ".."', () => {
+  const plan = planEditorRender([{ url: 'a', note: 'opens.', durationSec: 3 }, { url: 'b', note: 'ends!', durationSec: 1 }], [{ camera: 'push in.' }], GROK, 'ctx.');
+  assert.equal(plan.beats[0]!.prompt, 'opens. push in. Ends on ends! ctx.');
+});
+
+test('the button always says the same thing', () => {
+  assert.equal(renderLabel(planEditorRender(CAR, ON, GROK, '')), 'Render video');
+  assert.equal(renderLabel(planEditorRender([], [], GROK, '')), 'Render video');
 });
