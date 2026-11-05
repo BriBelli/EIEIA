@@ -26,7 +26,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../ui';
 import { toastManager } from '../Toast';
 import { AnchorEditor, type Anchor, type Gap } from './AnchorEditor';
-import { planEditorRender, renderLabel, type EditorModel } from '../../lib/engine/editor-plan';
+import { planEditorRender, planTimelineRender, renderLabel, type EditorModel } from '../../lib/engine/editor-plan';
 import { ImageStage, type StageImage } from './ImageStage';
 import { planFrames, framesToRequest, type ShotFrame } from '../../lib/engine/shot-frames';
 // The registry is static data: a client component must never pull the agents into the bundle —
@@ -60,6 +60,7 @@ const CSS = `
 .pxv-view { height: 26px; padding: 0 10px; border: none; border-radius: 6px; background: none; color: var(--a2ui-text-tertiary);
   font-family: var(--a2ui-font-family); font-size: var(--a2ui-text-xs); font-weight: var(--a2ui-font-medium); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .pxv-view[data-on="true"] { background: var(--a2ui-bg-tertiary); color: var(--a2ui-text-primary); }
+.pxv-view:disabled { opacity: 0.4; cursor: not-allowed; }
 /* A sequence plan that landed in Video: say where it lives, offer the way there. */
 .pxv-notice { display: flex; align-items: center; gap: var(--a2ui-space-3); margin: 0 var(--a2ui-space-6) var(--a2ui-space-3); padding: var(--a2ui-space-3) var(--a2ui-space-4);
   border-radius: var(--a2ui-radius-md); background: var(--a2ui-bg-secondary); border: 1px solid var(--a2ui-accent); font-size: var(--a2ui-text-sm); color: var(--a2ui-text-primary); }
@@ -215,6 +216,15 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
   const [anchors, setAnchors] = useState<Anchor[]>([]);
   const [gaps, setGaps] = useState<Gap[]>([]);
   const endOffer = framePlan?.offers.find((o) => o.slot === 'end');
+  /**
+   * HOW THE ROW RENDERS.
+   *   clips    — the method: consecutive frames = one short start→end clip, clips joined. Default.
+   *   timeline — one generation: the images as time anchors at their second, Brian's structured
+   *              script as the prompt. Timing lands on cue; past ~8s the model can drift (a ghost
+   *              car at 7.5s in the live test). Models with timestamped stills only (Grok).
+   */
+  const [renderMode, setRenderMode] = useState<'clips' | 'timeline'>('clips');
+  const timelineCapable = !!framePlan?.midShotKeyframes.native;
   /** The facts the editor plans against — what THIS model can hold in one generation. */
   const editorModel: EditorModel = {
     maxDurationSec: maxDuration,
@@ -381,8 +391,9 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     if (!model || anchors.length < 1) return;
     const { framingWords, referenceNotes } = composeRequest();
     const tail = [scene.trim(), framingWords ? `Camera: ${framingWords}.` : ''].filter(Boolean).join(' ');
-    const plan = planEditorRender(anchors, gaps, editorModel, tail);
-    const beats = plan.beats;
+    const useTimeline = renderMode === 'timeline' && timelineCapable;
+    const tl = useTimeline ? planTimelineRender(anchors, gaps, editorModel, tail) : null;
+    const beats = tl ? [tl.beat] : planEditorRender(anchors, gaps, editorModel, tail).beats;
     if (beats.length === 0) return;
     setRendering(true);
     setStage('Starting…');
@@ -391,7 +402,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
     setPending(beats.map((b, i) => ({
       id: `${runId}-${i}`,
       thumb: anchors[i]?.url || anchors.find((a) => a.url)?.url,
-      label: `Clip ${i + 1} of ${beats.length} · ${b.durationSec}s`,
+      label: beats.length === 1 && useTimeline ? `Timeline · ${b.durationSec}s · ${anchors.filter((a) => a.url).length} images` : `Clip ${i + 1} of ${beats.length} · ${b.durationSec}s`,
       state: i === 0 ? 'rendering' : 'queued',
       startedAt: i === 0 ? startedAt : undefined,
     })));
@@ -642,7 +653,12 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
         <div className="pxv-board-head">
           <span className="pxv-label">{view === 'editor' ? 'Editor' : 'Clips'}</span>
           {view === 'clips' && projectClips.length > 0 ? <span className="pxv-why">{projectClips.length} in this project</span> : null}
-          {view === 'editor' ? <span className="pxv-why">frames in order · one video</span> : null}
+          {view === 'editor' ? (
+            <div className="pxv-views" role="tablist" aria-label="How the row renders" title={timelineCapable ? undefined : `${model?.label.split('(')[0].trim()} takes no stills at a timestamp — Timeline needs Grok`}>
+              <button type="button" className="pxv-view" role="tab" aria-selected={renderMode === 'clips'} data-on={renderMode === 'clips' ? 'true' : 'false'} onClick={() => setRenderMode('clips')} title="Each pair of frames is one short clip; clips are joined. Deterministic.">Clips</button>
+              <button type="button" className="pxv-view" role="tab" aria-selected={renderMode === 'timeline'} data-on={renderMode === 'timeline' ? 'true' : 'false'} disabled={!timelineCapable} onClick={() => setRenderMode('timeline')} title="One generation; the images are time anchors and the prompt is a structured timeline script.">Timeline</button>
+            </div>
+          ) : null}
           <span style={{ flex: 1 }} />
           <div className="pxv-views" role="tablist" aria-label="Canvas view">
             <button type="button" className="pxv-view" role="tab" aria-selected={view === 'clips'} data-on={view === 'clips' ? 'true' : 'false'} onClick={() => chooseView('clips')}>
@@ -671,6 +687,7 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
               gaps={gaps}
               onChange={(a, g) => { setAnchors(a); setGaps(g); }}
               onClear={() => { setAnchors([]); setGaps([]); }}
+              lastFrameHasDuration={renderMode === 'timeline' && timelineCapable}
               maxDurationSec={maxDuration}
               endFrameSupported={!!endOffer && endOffer.capacity > 0}
               endFrameWhy={endOffer?.unavailable}
@@ -784,8 +801,8 @@ export function VideoWorkspace({ renderConversation, plan, planValues }: VideoWo
               // Anchored: the length is the SUM of the clips, each set in the editor. A slider here
               // would be a second control for the same number, pointing at nothing.
               <div className="pxv-dur">
-                <span className="pxv-dur-val">{editorSec}s</span>
-                <span className="pxv-why">{editorPlan.beats.map((b) => `${b.durationSec}s`).join(' + ')} · {editorPlan.beats.length} {editorPlan.beats.length === 1 ? 'clip' : 'clips'}</span>
+                <span className="pxv-dur-val">{renderMode === 'timeline' && timelineCapable ? (planTimelineRender(anchors, gaps, editorModel, '')?.totalSec ?? 0) : editorSec}s</span>
+                <span className="pxv-why">{renderMode === 'timeline' && timelineCapable ? `one generation · ${anchors.length} time anchors` : `${editorPlan.beats.map((b) => `${b.durationSec}s`).join(' + ')} · ${editorPlan.beats.length} ${editorPlan.beats.length === 1 ? 'clip' : 'clips'}`}</span>
               </div>
             ) : (
             <div className="pxv-dur">

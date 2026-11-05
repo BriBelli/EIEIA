@@ -89,3 +89,89 @@ export function renderLabel(plan: EditorPlan): string {
   void plan;
   return 'Render video';
 }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * TIMELINE MODE — one generation, the images as time anchors, a structured script.
+ *
+ * Brian's format (2026-11-04): a global continuity rule, then one block per time anchor with the
+ * reference image, what is seen, how it moves, and exactly when. For models that take stills at a
+ * timestamp (Grok: keyframes[].timestamp_s). Kept as a SECOND mode beside the clip method: it is
+ * one generation, so it drifts past what the model can hold — the method is the default.
+ * ───────────────────────────────────────────────────────────────────────────── */
+
+export interface TimelineBeat extends PlannedBeat {
+  keyframes?: { url: string; atSec: number }[];
+}
+
+/** The second each frame starts, from the durations of the frames before it. */
+export function frameStarts(slots: EditorSlot[]): number[] {
+  const out: number[] = [];
+  let t = 0;
+  for (const s of slots) {
+    out.push(t);
+    t += s.durationSec;
+  }
+  return out;
+}
+
+/** The structured script, one block per frame, in Brian's format. */
+export function timelinePrompt(slots: EditorSlot[], gaps: EditorGap[], context: string, totalSec: number): string {
+  const starts = frameStarts(slots);
+  const last = slots.length - 1;
+  let imageN = 0;
+  const blocks = slots.map((s, i) => {
+    const from = starts[i]!;
+    const to = i === last ? totalSec : starts[i + 1]!;
+    const lines = [`[TIME ANCHOR ${from}s${i === 0 ? ' — OPENING' : i === last ? ' — FINAL STATE' : ''}]`];
+    if (s.url) {
+      imageN += 1;
+      lines.push(`- Reference: match the composition, subject and vehicle/character details of @image${imageN} exactly at ${from}s.`);
+    }
+    if (trim(s.note)) lines.push(`- Visual Description: ${trim(s.note)}`);
+    const cam = i < last && gaps[i]?.transition !== false ? trim(gaps[i]?.camera) : '';
+    if (cam) lines.push(`- Motion Dynamics: ${cam}`);
+    lines.push(
+      i === last
+        ? `- Pacing & Duration: begin at ${from}s and sustain to the end of the video (${totalSec}s).`
+        : `- Pacing & Duration: hold from ${from}s to ${to}s (${to - from}s).`,
+    );
+    return lines.join('\n');
+  });
+  return [
+    '[VIDEO ENGINE SYSTEM INSTRUCTION: RENDER SEQUENTIAL TIMELINE ANIMATION BASED ON FIXED TIME ANCHORS]',
+    '',
+    '[GLOBAL STYLE & STABILITY]',
+    'Maintain strict visual continuity across all time anchors. The subject, vehicle model, environment geometry, lighting, time of day, direction of travel and camera perspective must stay perfectly coherent between keyframe image references. One subject only — never duplicate it.',
+    ...(trim(context) ? ['', `[SHARED CONTEXT] ${trim(context)}`] : []),
+    '',
+    ...blocks.flatMap((b) => [b, '']),
+  ]
+    .join('\n')
+    .trimEnd();
+}
+
+/**
+ * One generation: the first frame's image opens it, every later image is a keyframe at the second
+ * its frame starts, and the script above is the prompt. The last frame's image is also where it
+ * lands when the model takes an end image. Every frame's duration counts, the last included.
+ */
+export function planTimelineRender(slots: EditorSlot[], gaps: EditorGap[], model: EditorModel, context: string): { beat: TimelineBeat; totalSec: number } | null {
+  if (slots.length < 1) return null;
+  const totalSec = Math.min(model.maxDurationSec, slots.reduce((t, s) => t + Math.max(1, Math.round(s.durationSec)), 0));
+  const starts = frameStarts(slots);
+  const last = slots.length - 1;
+  const keyframes = slots
+    .map((s, i) => ({ url: s.url, atSec: starts[i]! }))
+    .filter((k, i) => i > 0 && !!k.url && k.atSec > 0 && k.atSec < totalSec);
+  const lastUrl = slots[last]?.url;
+  return {
+    beat: {
+      prompt: timelinePrompt(slots, gaps, context, totalSec),
+      durationSec: totalSec,
+      ...(slots[0]?.url ? { startFrame: slots[0].url } : {}),
+      ...(model.endFrame && last > 0 && lastUrl ? { endFrame: lastUrl } : {}),
+      ...(keyframes.length ? { keyframes } : {}),
+    },
+    totalSec,
+  };
+}

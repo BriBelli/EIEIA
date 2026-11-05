@@ -89,11 +89,13 @@ export interface AnchorEditorProps {
   endFrameSupported: boolean;
   endFrameWhy?: string;
   onClear?: () => void;
+  /** Timeline mode: every frame's duration counts, the last included. */
+  lastFrameHasDuration?: boolean;
 }
 
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `a-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrameSupported, endFrameWhy, onClear }: AnchorEditorProps) {
+export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrameSupported, endFrameWhy, onClear, lastFrameHasDuration = false }: AnchorEditorProps) {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const pending = useRef<{ replace?: string }>({});
 
@@ -145,7 +147,7 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
   const setGap = (i: number, change: Partial<Gap>) => onChange(anchors, fit(anchors, gaps).map((g, k) => (k === i ? { ...g, ...change } : g)));
 
   const safeGaps = fit(anchors, gaps);
-  const total = anchors.slice(0, -1).reduce((t, a) => t + a.durationSec, 0);
+  const total = (lastFrameHasDuration ? anchors : anchors.slice(0, -1)).reduce((t, a) => t + a.durationSec, 0);
   const setSlot = (id: string, change: Partial<Anchor>) => onChange(anchors.map((x) => (x.id === id ? { ...x, ...change } : x)), gaps);
 
   return (
@@ -193,9 +195,9 @@ export function AnchorEditor({ anchors, gaps, onChange, maxDurationSec, endFrame
                 onChange={(e) => onChange(anchors.map((x) => (x.id === a.id ? { ...x, note: e.target.value } : x)), gaps)}
                 aria-label={`Frame ${i + 1} prompt`}
               />
-              {i < anchors.length - 1 ? (
+              {i < anchors.length - 1 || lastFrameHasDuration ? (
                 <div className="pxa-dur">
-                  Clip {i + 1} duration
+                  {lastFrameHasDuration ? `Hold ${i + 1}` : `Clip ${i + 1}`} duration
                   <input type="number" min={1} max={maxDurationSec} step={1} value={a.durationSec} onChange={(e) => setSlot(a.id, { durationSec: Math.max(1, Math.min(maxDurationSec, Math.round(Number(e.target.value) || 1))) })} aria-label={`Duration of the clip from frame ${i + 1} to frame ${i + 2}`} />
                   s
                 </div>

@@ -83,3 +83,45 @@ test('the button always says the same thing', () => {
   assert.equal(renderLabel(planEditorRender(CAR, ON, GROK, '')), 'Render video');
   assert.equal(renderLabel(planEditorRender([], [], GROK, '')), 'Render video');
 });
+
+// ── TIMELINE MODE ─────────────────────────────────────────────────────────────────────────────
+import { frameStarts, planTimelineRender, timelinePrompt } from '../editor-plan';
+
+const TL: EditorSlot[] = [
+  { url: 'cruise.jpg', note: 'steady cruise — relaxed, engine quiet, light trails soft', durationSec: 5 },
+  { url: '', note: 'hard downshift — V10 note rises, a single backfire pop, flames flash from the tailpipes', durationSec: 2 },
+  { url: 'flame.png', note: 'the flame dies out within a second; throttle stays open, pulls hard', durationSec: 7 },
+];
+
+test('timeline: frames start at the sum of the durations before them', () => {
+  assert.deepEqual(frameStarts(TL), [0, 5, 7]);
+});
+
+test('timeline: one generation — first image opens, later images are keyframes at their second, every duration counts', () => {
+  const r = planTimelineRender(TL, [{}, {}], GROK, 'ctx')!;
+  assert.equal(r.totalSec, 14);
+  assert.equal(r.beat.startFrame, 'cruise.jpg');
+  assert.deepEqual(r.beat.keyframes, [{ url: 'flame.png', atSec: 7 }]);
+  assert.equal(r.beat.endFrame, 'flame.png', 'the last image is also where it lands');
+  assert.equal(r.beat.durationSec, 14);
+});
+
+test("timeline: the script is Brian's format — a global continuity rule, then a block per anchor with reference, description, pacing", () => {
+  const p = timelinePrompt(TL, [{ camera: 'abrupt shake on the shift, then a surge' }, {}], 'ctx', 14);
+  assert.match(p, /^\[VIDEO ENGINE SYSTEM INSTRUCTION/);
+  assert.match(p, /\[GLOBAL STYLE & STABILITY\]/);
+  assert.match(p, /\[SHARED CONTEXT\] ctx/);
+  assert.match(p, /\[TIME ANCHOR 0s — OPENING\]\n- Reference: .*@image1 exactly at 0s\.\n- Visual Description: steady cruise/);
+  assert.match(p, /- Pacing & Duration: hold from 0s to 5s \(5s\)\./);
+  assert.match(p, /\[TIME ANCHOR 5s\]\n- Visual Description: hard downshift/);
+  assert.match(p, /- Motion Dynamics: abrupt shake on the shift, then a surge/);
+  assert.doesNotMatch(p, /ANCHOR 5s\]\n- Reference/, 'a frame with no image has no reference line');
+  assert.match(p, /\[TIME ANCHOR 7s — FINAL STATE\]\n- Reference: .*@image2 exactly at 7s/);
+  assert.match(p, /begin at 7s and sustain to the end of the video \(14s\)\./);
+});
+
+test('timeline: the total is clamped to what the model takes', () => {
+  const r = planTimelineRender(TL.map((s) => ({ ...s, durationSec: 10 })), [{}, {}], GROK, '')!;
+  assert.equal(r.totalSec, 15);
+  assert.equal(r.beat.keyframes, undefined, 'a keyframe past the end is dropped');
+});
