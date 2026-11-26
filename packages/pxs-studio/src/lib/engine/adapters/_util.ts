@@ -13,6 +13,14 @@ export async function fetchAsBlob(ref: string): Promise<Blob | null> {
       if (!m) return null;
       return new Blob([Buffer.from(m[2], 'base64')], { type: m[1] });
     }
+    // Our own stored media (an @-mentioned asset) is a RELATIVE path — fetch() on the server cannot
+    // resolve it, so the reference was silently skipped. Read it from the store instead.
+    const own = /^\/api\/media\/([^?#]+)/.exec(ref);
+    if (own) {
+      const { readMedia } = await import('../../db/media-store');
+      const stored = await readMedia(own[1]!);
+      return stored ? new Blob([new Uint8Array(stored.bytes)], { type: stored.contentType }) : null;
+    }
     const res = await fetch(ref);
     if (!res.ok) return null;
     return await res.blob();

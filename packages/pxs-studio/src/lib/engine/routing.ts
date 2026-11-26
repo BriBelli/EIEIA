@@ -22,10 +22,11 @@ import {
   type Capability,
   type ImageModel,
 } from './model-registry';
-import { referenceCapacity } from './reference-planning';
+import { referenceCapacity, planReferences, describeSlots } from './reference-planning';
 import { classifyRequest, crossValidateFit, pickRoster } from './selection';
 import { policyReason, servesDemand, type ContentDemand } from './content-policy';
 import { AGENT_MODELS } from '../agents/model-config';
+import type { SlotRole } from './model-registry';
 
 const MODEL = AGENT_MODELS.ranker;
 
@@ -79,6 +80,7 @@ export interface DroppedModel {
   reason:
     | 'missing_capability'
     | 'ref_capacity'
+    | 'ref_unusable'
     | 'aspect_ratio'
     | 'no_edit'
     | 'no_key'
@@ -141,6 +143,14 @@ export function gate1Filter(
       const capacity = referenceCapacity(m);
       if (capacity < 1 && !m.supportsEditing) {
         dropped.push({ modelId: m.id, reason: 'ref_capacity' });
+        continue;
+      }
+      // A model that would use NONE of the attached references renders from text alone — the
+      // Ideogram/Recraft family portraits that looked nothing like the family. Skipped before any
+      // spend, with the reason; a model that can use even one still renders (clamped, noted).
+      const plan = planReferences(m, req.references.map((url, i) => ({ url, role: (req.referenceRoles?.[i] as SlotRole | undefined) ?? 'general' })));
+      if (plan.planned.length === 0) {
+        dropped.push({ modelId: m.id, reason: 'ref_unusable', detail: `can't use these references — it only takes ${describeSlots(m).toLowerCase()}` });
         continue;
       }
     }

@@ -69,7 +69,8 @@ test('total cap beats the sum of slots (Gemini: 10+5+3 slots, 14 total)', () => 
 test('masks are control data, never counted as reference capacity', () => {
   const gpt = getModel('gpt-image-1.5')!;
   assert.equal(referenceCapacity(gpt), 16); // the 1 mask slot is not added
-  assert.equal(acceptsRole(gpt, 'mask'), true);
+  // Researched (/v1/images/edits takes one), but our adapter never sends a mask — so it isn't a channel.
+  assert.equal(acceptsRole(gpt, 'mask'), false);
   const plan = planReferences(gpt, refs('style', 'character', 'object'));
   assert.ok(plan.planned.every((p) => p.param === 'image')); // flat pool, honestly
 });
@@ -92,7 +93,7 @@ test('unresearched model falls back to the flat pool and clamps honestly', () =>
 
 test('unpublished slot counts read as 1, never as unlimited', () => {
   const slots: InputSlot[] = [{ param: 'style', role: 'style', label: 'Style set', max: undefined }];
-  const m = model({ inputSlots: slots, maxReferenceImages: 0 });
+  const m = model({ provider: 'fal' as never, inputSlots: slots, maxReferenceImages: 0 }); // unfiltered host
   assert.equal(referenceCapacity(m), 1);
   assert.match(describeSlots(m), /Style set: \?/);
 });
@@ -143,4 +144,48 @@ test('roles survive a model with only a general pool — reported, never silentl
   assert.equal(plan.planned[0].requestedRole, 'character'); // what the user MEANT is preserved
   assert.equal(plan.planned[0].slotRole, 'general'); // where it actually went
   assert.ok(plan.notices.some((n) => /no dedicated character channel/i.test(n)));
+});
+
+test('Ideogram: an untagged reference lands in the character slot (its only identity channel), never style', async () => {
+  const { planReferences } = await import('../reference-planning');
+  const { getModel } = await import('../model-registry');
+  const ideo = getModel('ideogram-v3')!;
+  const plan = planReferences(ideo, [{ url: 'mom.png' }, { url: 'girl.png' }, { url: 'dog.png' }]);
+  assert.equal(plan.planned.length, 1, 'one character reference is all Ideogram takes');
+  assert.equal(plan.planned[0]!.param, 'character_reference_images');
+  assert.equal(plan.planned[0]!.url, 'mom.png');
+  assert.ok(!plan.planned.some((p) => p.param === 'style_reference_images'), 'a face never goes in as a style reference');
+  assert.equal(plan.dropped.length, 2);
+  assert.ok(plan.notices.some((n) => /2 references not sent — Ideogram 3\.0 accepts 1 character reference/i.test(n)), plan.notices.join(' | '));
+});
+
+// ── The adapter decides which channels are real (live-catalog shapes, 2026-11-26) ──────────────
+test('a researched channel the adapter never sends is not a channel — Recraft image-to-image, Ideogram remix', async () => {
+  const { planReferences, referenceCapacity } = await import('../reference-planning');
+  const { getModel } = await import('../model-registry');
+  const recraftLive = { ...getModel('recraft-v4.1')!, maxReferenceImages: 10, inputSlots: [
+    { param: 'file / image_url', role: 'general', label: 'Image', max: 1 },
+    { param: 'files', role: 'style', label: 'Style images', max: 10 },
+  ] } as any;
+  const r = planReferences(recraftLive, [{ url: 'mom.png' }, { url: 'girl.png' }]);
+  assert.equal(r.planned.length, 0, 'the adapter has no image-to-image path, so untagged refs cannot be used');
+  const rs = planReferences(recraftLive, [{ url: 'look.png', role: 'style' }]);
+  assert.equal(rs.planned.length, 1, 'a tagged style ref goes to the style channel it does send');
+
+  const ideoLive = { ...getModel('ideogram-v3')!, maxReferenceImages: 10, inputSlots: [
+    { param: 'images', role: 'general', label: 'Images', max: 10 },
+    { param: 'image', role: 'general', label: 'Remix image', max: 1 },
+    { param: 'style_reference_images', role: 'style', label: 'Style references', max: 3 },
+    { param: 'character_reference_images', role: 'character', label: 'Character reference', max: 1 },
+  ] } as any;
+  const i = planReferences(ideoLive, [{ url: 'mom.png' }, { url: 'girl.png' }]);
+  assert.deepEqual(i.planned.map((p) => p.param), ['character_reference_images'], 'never the remix/edit params, never style');
+  assert.equal(referenceCapacity(ideoLive), 4);
+});
+
+test('a model whose declared slots are all unsent has zero capacity', async () => {
+  const { referenceCapacity } = await import('../reference-planning');
+  const { getModel } = await import('../model-registry');
+  const m = { ...getModel('recraft-v4.1')!, maxReferenceImages: 10, inputSlots: [{ param: 'file / image_url', role: 'general', label: 'Image', max: 1 }] } as any;
+  assert.equal(referenceCapacity(m), 0);
 });

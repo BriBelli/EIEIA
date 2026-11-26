@@ -287,7 +287,7 @@ const IDEOGRAM_SLOTS: InputSlot[] = [
   { param: 'character_reference_images', role: 'character', label: 'Character reference', max: 1, notes: 'Single-image character consistency; an optional matching mask is supported.', constraints: '10MB total; JPEG/PNG/WebP' },
 ];
 const RECRAFT_SLOTS: InputSlot[] = [
-  { param: 'style (POST /v1/styles)', role: 'style', label: 'Style set', max: 5, notes: 'Uploaded at a SEPARATE endpoint (1-5 images + a base style) which returns a reusable style_id you then pass to generations — not a per-request reference.' },
+  { param: 'style (POST /v1/styles)', role: 'style', label: 'Style references', max: 10, notes: 'Style only — Recraft has no likeness/character channel. The adapter turns these into a style_id (POST /v1/styles) and generates with it. Verified live 2026-11-26.' },
 ];
 const XAI_IMAGE_SLOTS: InputSlot[] = [
   { param: 'image', role: 'general', label: 'Source images', max: 3, notes: 'Editing / multi-image compositing on the Imagine API.' },

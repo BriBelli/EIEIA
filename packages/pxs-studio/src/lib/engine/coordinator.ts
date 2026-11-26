@@ -41,6 +41,19 @@ export type CoordEvent =
   | { type: 'done'; tiles: GalleryTile[]; costUsd: number }
   | { type: 'error'; message: string };
 
+/** A reference that is one of our own stored files, as a data URL; anything else unchanged. */
+async function resolveOwnMedia(ref: string): Promise<string> {
+  const m = /^\/api\/media\/([^?#]+)/.exec(ref);
+  if (!m) return ref;
+  try {
+    const { readMedia } = await import('../db/media-store');
+    const stored = await readMedia(m[1]!);
+    return stored ? `data:${stored.contentType};base64,${stored.bytes.toString('base64')}` : ref;
+  } catch {
+    return ref;
+  }
+}
+
 /** A hard ceiling so a runaway fan-out can never overspend on one request. */
 const DEFAULT_MAX_COST_USD = 2.0;
 
@@ -62,6 +75,7 @@ function dropDetail(d: { modelId: string; reason: string; detail?: string }, ref
   const cap = m?.maxReferenceImages ?? 1;
   switch (d.reason) {
     case 'ref_capacity': return { modelId: d.modelId, label, reason: `holds ${cap} reference${cap === 1 ? '' : 's'}, you attached ${refCount}` };
+    case 'ref_unusable': return { modelId: d.modelId, label, reason: d.detail ?? `can't use any of these ${refCount} references` };
     case 'no_key': return { modelId: d.modelId, label, reason: 'no API key configured' };
     case 'no_edit': return { modelId: d.modelId, label, reason: 'no edit / reference path' };
     case 'over_budget': return { modelId: d.modelId, label, reason: 'over the render budget' };
@@ -121,10 +135,25 @@ export async function* coordinateImage(
   const tiles: GalleryTile[] = [];
   let costUsd = 0;
 
+  // The SAME model records the router judged with. Gate 1 reads the live (researched) catalog; planning
+  // references against the static seed instead let the two disagree about what a model accepts.
+  const live = await (async () => {
+    try {
+      const [{ getLiveCatalog }, { getDb }] = await Promise.all([import('../agents/live-catalog'), import('../db')]);
+      return new Map((await getLiveCatalog(await getDb())).map((m) => [m.id, m]));
+    } catch {
+      return new Map<string, ReturnType<typeof getModel>>();
+    }
+  })();
+
   // ASPECT-FIT the references ONCE (the GenAI trick): letterbox each reference onto the render's aspect
   // so a portrait ref conditions a 16:9 render instead of being warped/cloned. Shared by every fan-out
   // model. No aspect / no refs → unchanged. Failure returns the originals (never blocks a render).
-  const fittedRefs = await fitReferencesToAspect(req.references, req.aspectRatio);
+  // OUR OWN MEDIA → DATA URLS, once, before anything else. An @-mentioned asset is a relative
+  // /api/media path: the server cannot fetch() it and no provider can reach it, so every adapter that
+  // forwarded a URL (xAI, Replicate, fal) or fetched one (Gemini, the aspect fit) silently lost it.
+  const ownRefs = req.references ? await Promise.all(req.references.map(resolveOwnMedia)) : undefined;
+  const fittedRefs = await fitReferencesToAspect(ownRefs, req.aspectRatio);
 
   // Dispatch ALL routed models in PARALLEL — the fan-out is the whole point (you see every model's take
   // at once, the "multi-grid loading" surface), so a model must never wait behind another. Each model's
@@ -139,7 +168,7 @@ export async function* coordinateImage(
   };
 
   const runModel = async (routed: RoutingDecision['fanout'][number]): Promise<void> => {
-    const model = getModel(routed.modelId);
+    const model = live.get(routed.modelId) ?? getModel(routed.modelId);
     if (!model) return;
     const executor = getExecutor(model.provider);
     if (!executor || !executor.isConfigured()) {
@@ -182,7 +211,7 @@ export async function* coordinateImage(
           // a STALE one — the provider rejects both. From outside it is trivial: read the file and
           // compare. Three days were lost to that distinction once.
           const hint = ev.reason === 'no_key' ? authFailureHint(model.envKey) : undefined;
-          push({ type: 'model_error', modelId: model.id, reason: ev.reason, detail: hint });
+          push({ type: 'model_error', modelId: model.id, reason: ev.reason, detail: hint ?? ev.detail });
         }
       }
     } catch (err) {

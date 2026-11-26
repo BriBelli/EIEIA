@@ -171,3 +171,21 @@ test('a pick that cannot serve the request is DROPPED WITH A REASON, never silen
     assert.ok(accounted.has(id), `${id} was picked — it must either render or appear in dropped`);
   }
 });
+
+// ── References that a model cannot use at all (the family-portrait bug, 2026-11-26) ─────────────
+test('a model that would use NONE of the attached references is skipped before render, with the reason', () => {
+  const refs = ['mom.png', 'girl.png', 'dog.png', 'style.png'];
+  const { survivors, dropped } = gate1Filter(req({ references: refs }), allKeys);
+  const recraft = dropped.find((d) => d.modelId === 'recraft-v4.1');
+  assert.ok(recraft, 'Recraft has no likeness channel — untagged refs cannot be used');
+  assert.equal(recraft!.reason, 'ref_unusable');
+  assert.match(recraft!.detail ?? '', /style references/);
+  assert.ok(!survivors.some((m) => m.id === 'recraft-v4.1'));
+  assert.ok(survivors.some((m) => m.id === 'ideogram-v3'), 'Ideogram can lock one face — it renders, clamped');
+  assert.ok(survivors.some((m) => m.id === 'gpt-image-1.5'));
+});
+
+test('Recraft survives when a reference is TAGGED style — that is a channel it has', () => {
+  const { survivors } = gate1Filter(req({ references: ['look.png'], referenceRoles: ['style'] }), allKeys);
+  assert.ok(survivors.some((m) => m.id === 'recraft-v4.1'));
+});

@@ -51,12 +51,35 @@ const FALLBACK: Record<SlotRole, SlotRole[]> = {
   object: ['object', 'general', 'subject'],
   subject: ['subject', 'general', 'object'],
   sketch: ['sketch', 'subject', 'general'],
-  general: ['general', 'object', 'subject'],
+  // An untagged reference is usually a person, pet or product to KEEP — so it may take a character
+  // slot (Ideogram's only identity channel). Never a style slot: a face there conditions the palette,
+  // not the person.
+  general: ['general', 'object', 'subject', 'character'],
   mask: ['mask'],
 };
 
-/** Slots that carry picture CONTENT (masks are control data, not reference imagery). */
-const contentSlots = (model: ImageModel): InputSlot[] => (model.inputSlots ?? []).filter((s) => s.role !== 'mask');
+/**
+ * WHAT EACH ADAPTER ACTUALLY SENDS. The live catalog is researched from a provider's whole API, which
+ * includes channels on endpoints our adapters never call — Ideogram's remix `image`, Recraft's
+ * image-to-image `image_url`. Planning a reference into one of those is planning it into the void:
+ * Recraft rendered text-only family portraits while the router believed it had a reference slot, and
+ * Ideogram's untagged references were forced into its STYLE channel. A slot counts only if its
+ * adapter sends that parameter. A provider not listed is unfiltered (flat-pool hosts like fal).
+ */
+export const ADAPTER_PARAMS: Record<string, readonly string[]> = {
+  openai: ['image'],
+  replicate: ['input_images'],
+  gemini: ['contents[].inlineData'],
+  ideogram: ['character_reference_images', 'style_reference_images'],
+  recraft: ['style (POST /v1/styles)', 'files'],
+  xai: ['image'],
+};
+
+/** Slots that carry picture CONTENT (masks are control data) AND that the adapter actually sends. */
+const contentSlots = (model: ImageModel): InputSlot[] => {
+  const sent = ADAPTER_PARAMS[model.provider];
+  return (model.inputSlots ?? []).filter((s) => s.role !== 'mask' && (!sent || sent.includes(s.param)));
+};
 
 /**
  * The model's real reference capacity. `inputSlots` (structural truth) wins; then the legacy
@@ -70,6 +93,8 @@ export function referenceCapacity(model: ImageModel): number {
     const slotSum = slots.reduce((n, s) => n + (s.max ?? 1), 0);
     return model.maxReferenceImages > 0 ? Math.min(slotSum, model.maxReferenceImages) : slotSum;
   }
+  // Declared slots exist but the adapter sends none of them → it takes nothing, whatever the flat max says.
+  if ((model.inputSlots ?? []).some((s) => s.role !== 'mask')) return 0;
   const rl = model.referenceLimits;
   if (rl) return rl.object + rl.character + rl.style;
   return model.maxReferenceImages;
@@ -77,7 +102,7 @@ export function referenceCapacity(model: ImageModel): number {
 
 /** Does this model offer a real channel for this role (exactly, or by fallback)? */
 export function acceptsRole(model: ImageModel, role: SlotRole): boolean {
-  const slots = model.inputSlots ?? [];
+  const slots = contentSlots(model);
   if (slots.length === 0) return role !== 'mask' && referenceCapacity(model) > 0;
   return FALLBACK[role].some((r) => slots.some((s) => s.role === r && (s.max ?? 1) > 0));
 }
@@ -93,7 +118,8 @@ export function planReferences(model: ImageModel, refs: AttachedReference[]): Re
 
   const slots = contentSlots(model);
 
-  // No declared slots → the flat pool (legacy/unresearched models). Clamp and say so.
+  // No declared slots → the flat pool (legacy/unresearched models). Clamp and say so. (A model whose
+  // declared slots are all unsent has capacity 0 here, so it drops everything — honestly.)
   if (slots.length === 0) {
     const cap = plan.capacity;
     refs.slice(0, cap).forEach((r) =>
@@ -146,7 +172,9 @@ export function planReferences(model: ImageModel, refs: AttachedReference[]): Re
   for (const ref of unplaced) {
     const role = ref.role ?? 'general';
     if (!place(ref, FALLBACK[role].slice(1))) {
-      const exact = slots.find((s) => s.role === role);
+      // Name the slot it COULD have used: "takes 1 character reference — that slot is full" tells the
+      // user what to do; "no channel for a general reference" was true of the role and useless.
+      const exact = slots.find((s) => s.role === role) ?? FALLBACK[role].map((r) => slots.find((s) => s.role === r)).find(Boolean);
       plan.dropped.push({
         url: ref.url,
         role,
@@ -171,7 +199,7 @@ export function planReferences(model: ImageModel, refs: AttachedReference[]): Re
 
 /** A compact human summary of a model's input channels — for the Guide and the picker. */
 export function describeSlots(model: ImageModel): string {
-  const slots = model.inputSlots ?? [];
+  const slots = contentSlots(model);
   if (slots.length === 0) {
     const cap = referenceCapacity(model);
     return cap > 0 ? `Up to ${cap} reference image${cap === 1 ? '' : 's'} (single pool)` : 'No reference images';

@@ -101,8 +101,13 @@ class OpenAIExecutor implements ImageExecutor {
           body: JSON.stringify({ model, prompt: req.prompt, n, ...(size !== 'auto' ? { size } : {}) }),
         });
       }
-    } catch {
-      yield { type: 'error', reason: 'transport' };
+    } catch (err) {
+      // Say WHAT dropped — a bare 'transport' hid the cause (a reference that would not load, a socket
+      // reset on a large multipart body, a header timeout on a long multi-image edit).
+      const e = err as { message?: string; cause?: { code?: string; message?: string } };
+      const why = [e?.message, e?.cause?.code ?? e?.cause?.message].filter(Boolean).join(' — ').slice(0, 180);
+      console.warn(`[openai] transport: ${why}`);
+      yield { type: 'error', reason: 'transport', ...(why ? { detail: why } : {}) };
       return;
     }
 

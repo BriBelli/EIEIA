@@ -18,7 +18,7 @@ import {
   type GenRequest,
   type ImageExecutor,
 } from '../executor';
-import { referenceLegend } from './_util';
+import { fetchAsBlob, referenceLegend } from './_util';
 
 /** registry modelId → the provider's actual API model string (GA ids verified 2026-08-24).
  *  'nano-banana' kept as an alias so persisted old picks still render (routes to the 3.1 successor). */
@@ -50,11 +50,9 @@ async function referencePart(ref: string): Promise<InlinePart | null> {
       if (!m) return null;
       return { inlineData: { mimeType: m[1], data: m[2] } };
     }
-    const res = await fetch(ref);
-    if (!res.ok) return null;
-    const mime = res.headers.get('content-type') || 'image/png';
-    const buf = Buffer.from(await res.arrayBuffer());
-    return { inlineData: { mimeType: mime, data: buf.toString('base64') } };
+    const blob = await fetchAsBlob(ref);
+    if (!blob) return null;
+    return { inlineData: { mimeType: blob.type || 'image/png', data: Buffer.from(await blob.arrayBuffer()).toString('base64') } };
   } catch {
     return null;
   }
@@ -70,6 +68,14 @@ function reasonFor(status: number): GenErrorReason {
   return 'unknown';
 }
 
+/** Google's 429 for a spent plan/billing quota (vs a per-minute limit that clears on its own). */
+export const QUOTA_EXHAUSTED = /exceeded your current quota|check your plan and billing|billing details/i;
+
+const errorText = (err: unknown): string => {
+  const e = err as { message?: string; cause?: { code?: string; message?: string } };
+  return [e?.message, e?.cause?.code ?? e?.cause?.message].filter(Boolean).join(' — ').slice(0, 180);
+};
+
 class GeminiExecutor implements ImageExecutor {
   readonly provider = 'gemini' as const;
 
@@ -78,7 +84,24 @@ class GeminiExecutor implements ImageExecutor {
   }
 
   /** One generation call → one image (or an error reason). */
-  private async one(req: GenRequest, key: string): Promise<{ image?: GenImage; error?: GenErrorReason }> {
+  /**
+   * RATE LIMITS ARE WAITED OUT, not reported. Nano Banana Pro has a low per-minute quota, and a fan
+   * fires every tile at once — so 4 simultaneous calls tripped a 429 and the model "delivered
+   * nothing". Google says how long to wait (RetryInfo.retryDelay); honour it, twice at most.
+   */
+  private async one(req: GenRequest, key: string): Promise<{ image?: GenImage; error?: GenErrorReason; detail?: string }> {
+    for (let attempt = 0; ; attempt++) {
+      const r = await this.once(req, key);
+      // An exhausted QUOTA is not a per-minute limit — waiting only delays the same answer. Report it.
+      if (r.error !== 'rate_limited' || r.quotaExhausted || attempt >= 2) return r;
+      await new Promise((res) => setTimeout(res, Math.min(30_000, (r.retryAfterSec ?? 8 * (attempt + 1)) * 1000)));
+    }
+  }
+
+  private async once(
+    req: GenRequest,
+    key: string,
+  ): Promise<{ image?: GenImage; error?: GenErrorReason; retryAfterSec?: number; detail?: string; quotaExhausted?: boolean }> {
     const apiModel = API_MODEL[req.modelId] ?? 'gemini-3.1-flash-image';
 
     // Gemini's object/character/style pools are SEMANTIC — the API takes one list of inline images
@@ -99,8 +122,8 @@ class GeminiExecutor implements ImageExecutor {
         // responseModalities IMAGE is explicit robustness — don't rely on the model defaulting.
         body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseModalities: ['IMAGE'] } }),
       });
-    } catch {
-      return { error: 'transport' };
+    } catch (err) {
+      return { error: 'transport', detail: errorText(err) };
     }
 
     if (!res.ok) {
@@ -108,7 +131,14 @@ class GeminiExecutor implements ImageExecutor {
       // not silently mislabeled.
       const detail = await res.text().catch(() => '');
       if (detail) console.warn(`[gemini] ${res.status}: ${detail.slice(0, 300)}`);
-      return { error: reasonFor(res.status) };
+      const wait = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(detail)?.[1] ?? res.headers.get('retry-after');
+      const message = /"message"\s*:\s*"([^"]+)"/.exec(detail)?.[1];
+      return {
+        error: reasonFor(res.status),
+        ...(message ? { detail: `Google: ${message.slice(0, 180)}` } : {}),
+        ...(res.status === 429 && QUOTA_EXHAUSTED.test(detail) ? { quotaExhausted: true } : {}),
+        ...(wait && Number(wait) > 0 ? { retryAfterSec: Number(wait) } : {}),
+      };
     }
 
     const data = (await res.json().catch(() => null)) as
@@ -157,6 +187,7 @@ class GeminiExecutor implements ImageExecutor {
 
     const images: GenImage[] = [];
     let firstError: GenErrorReason | undefined;
+    let firstDetail: string | undefined;
     let index = 0;
 
     while (pending.size > 0) {
@@ -167,11 +198,12 @@ class GeminiExecutor implements ImageExecutor {
         yield { type: 'tile', image: r.image, index: index++ };
       } else if (r.error && !firstError) {
         firstError = r.error;
+        firstDetail = r.detail;
       }
     }
 
     if (images.length === 0) {
-      yield { type: 'error', reason: firstError ?? 'unknown' };
+      yield { type: 'error', reason: firstError ?? 'unknown', ...(firstDetail ? { detail: firstDetail } : {}) };
       return;
     }
     yield { type: 'done', images, costUsd: Number(((COST_FOR[req.modelId] ?? DEFAULT_COST) * images.length).toFixed(3)) };

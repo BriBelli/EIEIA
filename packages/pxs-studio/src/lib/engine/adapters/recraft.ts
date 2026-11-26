@@ -22,7 +22,7 @@ import {
   type GenRequest,
   type ImageExecutor,
 } from '../executor';
-import { reasonForStatus } from './_util';
+import { fetchAsBlob, reasonForStatus } from './_util';
 
 /** registry id → Recraft's raster model. `recraft-v3` stays mapped to the SUCCESSOR so a persisted
  *  pick from before the upgrade still renders (and renders better) rather than 400-ing. */
@@ -48,7 +48,36 @@ class RecraftExecutor implements ImageExecutor {
     return !!process.env.RECRAFT_API_KEY;
   }
 
-  private async one(req: GenRequest, key: string): Promise<{ image?: GenImage; error?: GenErrorReason }> {
+  /**
+   * STYLE REFERENCES → a style_id. Recraft takes style images at a separate endpoint (POST /v1/styles,
+   * multipart, up to 10, base style "any" for V4/V4.1) which returns an id the generation then uses.
+   * Before this the adapter sent NO references at all — every Recraft tile was text-only. Recraft has
+   * no likeness/character channel; only style references are routed here (verified live 2026-11-26).
+   */
+  private async styleIdFor(req: GenRequest, key: string): Promise<string | undefined> {
+    const urls = (req.slotted ?? []).filter((r) => r.role === 'style').map((r) => r.url).slice(0, 10);
+    if (urls.length === 0) return undefined;
+    const form = new FormData();
+    form.append('style', 'any');
+    let n = 0;
+    for (const url of urls) {
+      const blob = await fetchAsBlob(url);
+      if (blob) form.append(`file${++n}`, blob, `style${n}.png`);
+    }
+    if (n === 0) return undefined;
+    try {
+      const res = await fetch('https://external.api.recraft.ai/v1/styles', { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form });
+      if (!res.ok) {
+        console.warn(`[recraft] style ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`);
+        return undefined;
+      }
+      return ((await res.json()) as { id?: string }).id;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async one(req: GenRequest, key: string, styleId?: string): Promise<{ image?: GenImage; error?: GenErrorReason }> {
     const raster = API_MODEL[req.modelId] ?? 'recraftv4_1';
     // Vector is a MODEL, not a flag: without this an SVG request quietly returns a raster PNG.
     const model = req.needs?.includes('vector') ? (VECTOR_MODEL[raster] ?? raster) : raster;
@@ -58,7 +87,7 @@ class RecraftExecutor implements ImageExecutor {
       res = await fetch('https://external.api.recraft.ai/v1/images/generations', {
         method: 'POST',
         headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: req.prompt, model, ...(size ? { size } : {}) }),
+        body: JSON.stringify({ prompt: req.prompt, model, ...(size ? { size } : {}), ...(styleId ? { style_id: styleId } : {}) }),
       });
     } catch {
       return { error: 'transport' };
@@ -82,7 +111,9 @@ class RecraftExecutor implements ImageExecutor {
     }
 
     const n = Math.max(1, req.n);
-    const tagged = Array.from({ length: n }, (_, i) => this.one(req, key).then((r) => ({ i, r })));
+    // One style for the whole batch — created once, used by every tile.
+    const styleId = await this.styleIdFor(req, key);
+    const tagged = Array.from({ length: n }, (_, i) => this.one(req, key, styleId).then((r) => ({ i, r })));
     const pending = new Map(tagged.map((p, i) => [i, p]));
 
     const images: GenImage[] = [];
