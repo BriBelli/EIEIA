@@ -133,10 +133,21 @@ class GeminiExecutor implements ImageExecutor {
       if (detail) console.warn(`[gemini] ${res.status}: ${detail.slice(0, 300)}`);
       const wait = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(detail)?.[1] ?? res.headers.get('retry-after');
       const message = /"message"\s*:\s*"([^"]+)"/.exec(detail)?.[1];
+      // FREE TIER: Google cites quota ids ending in "-FreeTier". The free tier has NO image quota for
+      // Nano Banana, so this never clears by waiting — it needs billing on the key's Google project.
+      // Saying "rate limited" here sent us chasing a timing problem (2026-12-02).
+      const freeTier = res.status === 429 && /FreeTier/.test(detail);
+      const said = freeTier
+        ? 'Google is treating this API key as FREE TIER, which has no Nano Banana image quota. Turn on billing for the key\'s project in Google AI Studio (or use a key from a billed project).'
+        : message
+          ? `Google: ${message.slice(0, 180)}`
+          : res.status === 404 && !detail
+            ? 'Google returned an empty 404 — a transient Google-side error; try again.'
+            : undefined;
       return {
         error: reasonFor(res.status),
-        ...(message ? { detail: `Google: ${message.slice(0, 180)}` } : {}),
-        ...(res.status === 429 && QUOTA_EXHAUSTED.test(detail) ? { quotaExhausted: true } : {}),
+        ...(said ? { detail: said } : {}),
+        ...(res.status === 429 && (freeTier || QUOTA_EXHAUSTED.test(detail)) ? { quotaExhausted: true } : {}),
         ...(wait && Number(wait) > 0 ? { retryAfterSec: Number(wait) } : {}),
       };
     }
