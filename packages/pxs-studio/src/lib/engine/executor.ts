@@ -52,6 +52,8 @@ export interface SlottedReference {
   param: string;
   /** The channel's role on this model — what the image is actually being used for. */
   role: SlotRole;
+  /** What the image shows, in words ("white West Highland terrier") — lets the prompt say which image is whom. */
+  name?: string;
 }
 
 /** One produced image. */

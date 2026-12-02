@@ -20,6 +20,8 @@ export interface AttachedReference {
   url: string;
   /** What the user means it to do. 'general' when unspecified. */
   role?: SlotRole;
+  /** Position in the user's attached list — carried through so a plan can say WHICH image went where. */
+  index?: number;
 }
 
 /** One reference, assigned to a real slot on the target model. */
@@ -31,13 +33,14 @@ export interface PlannedReference {
   /** The slot's role — differs from `requestedRole` when we fell back to a compatible channel. */
   slotRole: SlotRole;
   slotLabel: string;
+  index?: number;
 }
 
 export interface ReferencePlan {
   modelId: string;
   planned: PlannedReference[];
   /** References that could NOT be placed (no capacity / no compatible channel). */
-  dropped: { url: string; role: SlotRole; reason: string }[];
+  dropped: { url: string; role: SlotRole; reason: string; index?: number }[];
   /** Plain-language notes about every compromise — surfaced to the user BEFORE spending. */
   notices: string[];
   /** Total images this model can take across all non-mask slots. */
@@ -59,20 +62,21 @@ const FALLBACK: Record<SlotRole, SlotRole[]> = {
 };
 
 /**
- * WHAT EACH ADAPTER ACTUALLY SENDS. The live catalog is researched from a provider's whole API, which
- * includes channels on endpoints our adapters never call — Ideogram's remix `image`, Recraft's
- * image-to-image `image_url`. Planning a reference into one of those is planning it into the void:
- * Recraft rendered text-only family portraits while the router believed it had a reference slot, and
- * Ideogram's untagged references were forced into its STYLE channel. A slot counts only if its
- * adapter sends that parameter. A provider not listed is unfiltered (flat-pool hosts like fal).
+ * WHAT A PARAM-ROUTED ADAPTER ACTUALLY SENDS. The live catalog is researched from a provider's whole
+ * API, which includes channels on endpoints our adapters never call — Ideogram's remix `image`,
+ * Recraft's image-to-image `image_url`. Planning a reference into one of those is planning it into the
+ * void: Recraft rendered text-only family portraits while the router believed it had a reference
+ * slot, and Ideogram's untagged references were forced into its STYLE channel.
+ *
+ * ONLY adapters that route each image BY PARAM NAME belong here. Single-pool adapters (OpenAI, Gemini,
+ * xAI, Replicate) send every planned reference through their one channel whatever the research called
+ * it — research names Nano Banana 2's pool `image_input` (a reseller's name), and filtering on that
+ * name zeroed a model that takes 14 (regression, caught 2026-12-02). For those, the COUNT is the
+ * truth, not the name. A provider not listed is unfiltered.
  */
 export const ADAPTER_PARAMS: Record<string, readonly string[]> = {
-  openai: ['image'],
-  replicate: ['input_images'],
-  gemini: ['contents[].inlineData'],
   ideogram: ['character_reference_images', 'style_reference_images'],
   recraft: ['style (POST /v1/styles)', 'files'],
-  xai: ['image'],
 };
 
 /** Slots that carry picture CONTENT (masks are control data) AND that the adapter actually sends. */
@@ -123,9 +127,9 @@ export function planReferences(model: ImageModel, refs: AttachedReference[]): Re
   if (slots.length === 0) {
     const cap = plan.capacity;
     refs.slice(0, cap).forEach((r) =>
-      plan.planned.push({ url: r.url, requestedRole: r.role ?? 'general', param: 'reference', slotRole: 'general', slotLabel: 'Reference images' }),
+      plan.planned.push({ url: r.url, requestedRole: r.role ?? 'general', param: 'reference', slotRole: 'general', slotLabel: 'Reference images', index: r.index }),
     );
-    refs.slice(cap).forEach((r) => plan.dropped.push({ url: r.url, role: r.role ?? 'general', reason: cap === 0 ? 'this model takes no reference images' : `only ${cap} reference${cap === 1 ? '' : 's'} fit` }));
+    refs.slice(cap).forEach((r) => plan.dropped.push({ url: r.url, index: r.index, role: r.role ?? 'general', reason: cap === 0 ? 'this model takes no reference images' : `only ${cap} reference${cap === 1 ? '' : 's'} fit` }));
     if (plan.dropped.length > 0) {
       plan.notices.push(
         cap === 0
@@ -155,6 +159,7 @@ export function planReferences(model: ImageModel, refs: AttachedReference[]): Re
         param: slot.param,
         slotRole: slot.role,
         slotLabel: slot.label,
+        index: ref.index,
       });
       if (slot.role !== (ref.role ?? 'general') && (ref.role ?? 'general') !== 'general') {
         plan.notices.push(`${model.label} has no dedicated ${ref.role} channel — sending it as "${slot.label}".`);
@@ -177,6 +182,7 @@ export function planReferences(model: ImageModel, refs: AttachedReference[]): Re
       const exact = slots.find((s) => s.role === role) ?? FALLBACK[role].map((r) => slots.find((s) => s.role === r)).find(Boolean);
       plan.dropped.push({
         url: ref.url,
+        index: ref.index,
         role,
         reason: exact
           ? `${model.label} accepts ${exact.max ?? 1} ${exact.label.toLowerCase()} — that slot is full`

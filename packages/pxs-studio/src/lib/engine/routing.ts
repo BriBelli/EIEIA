@@ -22,11 +22,11 @@ import {
   type Capability,
   type ImageModel,
 } from './model-registry';
-import { referenceCapacity, planReferences, describeSlots } from './reference-planning';
+import { referenceCapacity, describeSlots } from './reference-planning';
+import { inputsFrom, planForModel, shortLabel, type ModelReferenceChoice, type ReferenceRead } from './reference-choices';
 import { classifyRequest, crossValidateFit, pickRoster } from './selection';
 import { policyReason, servesDemand, type ContentDemand } from './content-policy';
 import { AGENT_MODELS } from '../agents/model-config';
-import type { SlotRole } from './model-registry';
 
 const MODEL = AGENT_MODELS.ranker;
 
@@ -52,6 +52,11 @@ export interface RoutingRequest {
   /** Index-aligned with `references` — the ROLE each image plays ('character' | 'style' | 'object' |
    *  'general'). Drives which of the model's real input channels each one is sent to. */
   referenceRoles?: string[];
+  /** Index-aligned with `references` — what the system READ each image to be (person / pet / object /
+   *  place / style + a short description). Fills in roles nobody tagged. See reference-understanding.ts. */
+  referenceReads?: (ReferenceRead | null)[];
+  /** The user's answers to the builder's per-model reference questions, keyed by model id. */
+  referenceChoices?: Record<string, ModelReferenceChoice>;
   /** Index-aligned with `references` — what each one is, in words (video). */
   referenceNotes?: string[];
   /** True when the request edits/composes input images. */
@@ -80,7 +85,7 @@ export interface DroppedModel {
   reason:
     | 'missing_capability'
     | 'ref_capacity'
-    | 'ref_unusable'
+    | 'ref_unusable' | 'ref_skipped' | 'unavailable'
     | 'aspect_ratio'
     | 'no_edit'
     | 'no_key'
@@ -148,8 +153,12 @@ export function gate1Filter(
       // A model that would use NONE of the attached references renders from text alone — the
       // Ideogram/Recraft family portraits that looked nothing like the family. Skipped before any
       // spend, with the reason; a model that can use even one still renders (clamped, noted).
-      const plan = planReferences(m, req.references.map((url, i) => ({ url, role: (req.referenceRoles?.[i] as SlotRole | undefined) ?? 'general' })));
-      if (plan.planned.length === 0) {
+      const mp = planForModel(m, inputsFrom(req.references, req.referenceRoles, req.referenceReads), req.referenceChoices?.[m.id]);
+      if (mp.mode === 'skip') {
+        dropped.push({ modelId: m.id, reason: 'ref_skipped', detail: `left out — you chose not to render ${shortLabel(m)} with these references` });
+        continue;
+      }
+      if (mp.plan.planned.length === 0) {
         dropped.push({ modelId: m.id, reason: 'ref_unusable', detail: `can't use these references — it only takes ${describeSlots(m).toLowerCase()}` });
         continue;
       }
@@ -314,6 +323,12 @@ export async function route(
   // MANUAL pick (the picker UI) — fan across EXACTLY the chosen models that survive Gate 1. Never a
   // dead-end: if none of the picks survive, fall through to the auto pick below.
   if (req.models && req.models.length > 0) {
+    // A pick that is in neither list was RETIRED (or never existed) — account for it out loud. It used
+    // to vanish: picked, checked in the picker, and simply absent from the results with no reason.
+    const accounted = new Set([...survivors.map((m) => m.id), ...dropped.map((d) => d.modelId)]);
+    for (const id of req.models) {
+      if (!accounted.has(id)) dropped.push({ modelId: id, reason: 'unavailable', detail: 'no longer offered by its provider — pick another model' });
+    }
     const chosen = survivors.filter((m) => req.models!.includes(m.id));
     if (chosen.length > 0) {
       const per = Math.max(1, req.perModel ?? 1);

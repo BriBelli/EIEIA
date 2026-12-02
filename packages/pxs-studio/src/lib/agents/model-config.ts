@@ -43,6 +43,9 @@ export const AGENT_MODELS = {
   ranker: (process.env.PIXCEL_MODEL_RANKER?.trim() || 'claude-fable-5'),
   /** Capability RESEARCH extraction — offline, self-maintaining registry. */
   research: (process.env.PIXCEL_MODEL_RESEARCH?.trim() || 'claude-fable-5'),
+  /** READING REFERENCES — what each attached image is (person / pet / object / style) and a short
+   *  description, so nobody has to tag their photos. One call per new image (cached by content). */
+  vision: (process.env.PIXCEL_MODEL_VISION?.trim() || 'claude-opus-5-5'),
   /** Registry MAINTENANCE reasoning — offline. */
   maintenance: (process.env.PIXCEL_MODEL_MAINTENANCE?.trim() || 'claude-fable-5'),
 } as const;

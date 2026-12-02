@@ -1,5 +1,6 @@
 'use client';
 
+import type { ModelReferenceChoice } from '../lib/engine/reference-choices';
 import type { BudgetState } from '../lib/db/usage';
 import { create } from 'zustand';
 import { DEV_USER_ID } from '../lib/db/models';
@@ -335,6 +336,9 @@ interface ChatTurnsState {
    *  picks the top-N; 'manual' = fan across exactly `models`. `perModel` = images each. Shared so the
    *  picker, the composer, and the Render button all read/write one source. */
   fanConfig: FanConfig;
+  /** The builder's per-model reference answers (which likeness Ideogram keeps, Recraft for the look or
+   *  left out), keyed by model id. Sent with every image render; validated server-side. */
+  referenceChoices: Record<string, ModelReferenceChoice>;
   /**
    * The video model this workspace is targeting — chosen on the Scene builder's chips.
    *
@@ -399,6 +403,8 @@ interface ChatTurnsState {
   setViewMode: (mode: 'chat' | 'ide') => void;
   /** Update the fan-out config (the picker/composer). Partial merge. */
   setFanConfig: (patch: Partial<FanConfig>) => void;
+  setReferenceChoice: (modelId: string, choice: ModelReferenceChoice | null) => void;
+  clearReferenceChoices: () => void;
   /** Name the active project (set when one is opened, so the shell can display it). */
   setThreadTitle: (title: string | null) => void;
   /** Enter a section from the primary NAV — the phone-menu hand-off. Selects the medium and DROPS
@@ -493,6 +499,7 @@ export const useChatTurnsStore = create<ChatTurnsState>((set, get) => {
                 reference_asset_ids: referenceAssetIds, // aligned with references — existing saved-asset ids (lineage)
                 builder, // present → COLLABORATION: the agent can edit the parts, not just render
                 fan: st.fanConfig, // the picker/config: which models, how many, images each, aspect
+                ...(Object.keys(st.referenceChoices).length > 0 ? { reference_choices: st.referenceChoices } : {}),
               }
             : {
                 prompt,
@@ -813,6 +820,7 @@ export const useChatTurnsStore = create<ChatTurnsState>((set, get) => {
     activeFrame: null,
     viewMode: 'chat',
     fanConfig: loadFanConfig(),
+    referenceChoices: {},
     videoModelId: null,
     setVideoModelId: (id) => set({ videoModelId: id }),
     budget: null,
@@ -1049,6 +1057,14 @@ export const useChatTurnsStore = create<ChatTurnsState>((set, get) => {
     setViewMode: (mode) => set({ viewMode: mode }),
     setFanConfig: (patch) =>
       set((s) => { const next = { ...s.fanConfig, ...patch }; saveFanConfig(next); return { fanConfig: next }; }),
+    setReferenceChoice: (modelId, choice) =>
+      set((s) => {
+        const next = { ...s.referenceChoices };
+        if (choice) next[modelId] = choice;
+        else delete next[modelId];
+        return { referenceChoices: next };
+      }),
+    clearReferenceChoices: () => set({ referenceChoices: {} }),
     setThreadTitle: (title) => set({ threadTitle: title }),
     // Keep turns + threadId (the project); only the in-flight frame is dropped.
     enterSection: (medium) => set({ activeMedium: medium, activeFrame: null }),

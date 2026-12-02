@@ -10,6 +10,7 @@
  * does NOT come here; it stays Operator-inline.
  */
 
+import type { ModelReferenceChoice } from '../engine/reference-choices';
 import Anthropic from '@anthropic-ai/sdk';
 import { coordinateImage } from '../engine/coordinator';
 import { type Capability, type PromptFormula } from '../engine/model-registry';
@@ -466,6 +467,8 @@ export interface ImageAgentTurn {
   /** The fan-out config from the picker/composer (which models, how many, images each, aspect). Absent
    *  → the auto default (top-N by fit). Overrides FANOUT_DEFAULT_* + the aspect for THIS render. */
   fan?: FanConfigInput;
+  /** The builder's per-model reference answers (see reference-choices.ts), keyed by model id. */
+  referenceChoices?: Record<string, ModelReferenceChoice>;
 }
 
 /** The fan-out controls the picker sends (all optional — absent fields fall back to the auto default). */
@@ -644,6 +647,7 @@ export async function* runImageAgent(frame: EpistemicFrame, turn: ImageAgentTurn
       aspectRatio: fanAspect,
       references: turn.references && turn.references.length > 0 ? turn.references : frame.assetRefs,
       referenceRoles: turn.references && turn.references.length > 0 ? turn.referenceRoles : undefined,
+      referenceChoices: turn.referenceChoices,
       budgetUsd: frame.budgetUsd,
     };
     yield { type: 'step', id: 'selecting', label: 'Selecting the model…', status: 'start' };
@@ -787,6 +791,7 @@ export async function* runImageAgent(frame: EpistemicFrame, turn: ImageAgentTurn
     models: manualModels,
     references: turn.references && turn.references.length > 0 ? turn.references : frame.assetRefs,
     referenceRoles: turn.references && turn.references.length > 0 ? turn.referenceRoles : undefined,
+    referenceChoices: turn.referenceChoices,
     budgetUsd: frame.budgetUsd,
   };
 

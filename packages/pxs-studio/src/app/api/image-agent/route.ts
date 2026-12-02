@@ -1,3 +1,4 @@
+import type { ModelReferenceChoice } from '../../../lib/engine/reference-choices';
 import Anthropic from '@anthropic-ai/sdk';
 import { createFanRecorder, runImageAgent, type FanConfigInput } from '../../../lib/agents/image-agent';
 import { runModelIntelligenceIfDue } from '../../../lib/agents/model-intelligence';
@@ -74,6 +75,8 @@ export async function POST(req: Request) {
     section?: string;
     builder?: { parts?: { id?: string; label?: string; value?: string }[] };
     fan?: FanConfigInput;
+    /** The builder's per-model reference answers, keyed by model id (validated downstream). */
+    reference_choices?: Record<string, { use?: unknown; mode?: unknown }>;
   };
   try {
     body = await req.json();
@@ -232,7 +235,7 @@ export async function POST(req: Request) {
           count: 2,
         };
 
-        for await (const ev of runImageAgent(frame, { userMessage: prompt, history, references, referenceRoles, builder, fan: body.fan })) {
+        for await (const ev of runImageAgent(frame, { userMessage: prompt, history, references, referenceRoles, referenceChoices: cleanChoices(body.reference_choices), builder, fan: body.fan })) {
           fanRecorder.observe(ev);
           if (ev.type === 'agent_usage') {
             agentInTok += ev.inputTokens;
@@ -367,4 +370,18 @@ export async function POST(req: Request) {
   return new Response(stream, {
     headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' },
   });
+}
+
+/** Untrusted input → well-formed choices (indices are re-validated against each model's options in planForModel). */
+function cleanChoices(raw: unknown): Record<string, ModelReferenceChoice> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: Record<string, ModelReferenceChoice> = {};
+  for (const [id, v] of Object.entries(raw as Record<string, unknown>).slice(0, 24)) {
+    if (!v || typeof v !== 'object') continue;
+    const c = v as { use?: unknown; mode?: unknown };
+    const use = Array.isArray(c.use) ? c.use.filter((n): n is number => Number.isInteger(n) && n >= 0 && n < 64).slice(0, 16) : undefined;
+    const mode = c.mode === 'style' || c.mode === 'skip' ? c.mode : undefined;
+    if (use?.length || mode) out[id.slice(0, 80)] = { ...(use?.length ? { use } : {}), ...(mode ? { mode } : {}) };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }

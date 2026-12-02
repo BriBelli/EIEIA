@@ -22,7 +22,7 @@ import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /** Where blobs live in dev. Sits beside the dev DB; gitignored. */
-const MEDIA_DIR = process.env.PXS_MEDIA_DIR ?? join(process.cwd(), '.pxs-media');
+export const MEDIA_DIR = process.env.PXS_MEDIA_DIR ?? join(process.cwd(), '.pxs-media');
 
 /** Refuse absurd payloads rather than filling the disk on a bad response. Video is the large case. */
 const MAX_BYTES = 256 * 1024 * 1024;

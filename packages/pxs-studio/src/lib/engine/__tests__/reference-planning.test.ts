@@ -189,3 +189,12 @@ test('a model whose declared slots are all unsent has zero capacity', async () =
   const m = { ...getModel('recraft-v4.1')!, maxReferenceImages: 10, inputSlots: [{ param: 'file / image_url', role: 'general', label: 'Image', max: 1 }] } as any;
   assert.equal(referenceCapacity(m), 0);
 });
+
+test('a single-pool adapter is never filtered by the researched param NAME — Nano Banana 2 keeps its 14', async () => {
+  const { referenceCapacity, planReferences } = await import('../reference-planning');
+  const { getModel } = await import('../model-registry');
+  // The live catalog's research names Gemini 3.1 Flash's pool `image_input`; our adapter sends inlineData.
+  const flashLive = { ...getModel('gemini-3.1-flash-image')!, maxReferenceImages: 14, inputSlots: [{ param: 'image_input', role: 'general', label: 'Images', max: 14 }] } as any;
+  assert.equal(referenceCapacity(flashLive), 14);
+  assert.equal(planReferences(flashLive, [{ url: 'a' }, { url: 'b' }]).planned.length, 2);
+});

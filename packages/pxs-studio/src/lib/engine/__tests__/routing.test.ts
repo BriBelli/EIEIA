@@ -173,16 +173,25 @@ test('a pick that cannot serve the request is DROPPED WITH A REASON, never silen
 });
 
 // ── References that a model cannot use at all (the family-portrait bug, 2026-11-26) ─────────────
-test('a model that would use NONE of the attached references is skipped before render, with the reason', () => {
-  const refs = ['mom.png', 'girl.png', 'dog.png', 'style.png'];
-  const { survivors, dropped } = gate1Filter(req({ references: refs }), allKeys);
-  const recraft = dropped.find((d) => d.modelId === 'recraft-v4.1');
-  assert.ok(recraft, 'Recraft has no likeness channel — untagged refs cannot be used');
-  assert.equal(recraft!.reason, 'ref_unusable');
-  assert.match(recraft!.detail ?? '', /style references/);
-  assert.ok(!survivors.some((m) => m.id === 'recraft-v4.1'));
-  assert.ok(survivors.some((m) => m.id === 'ideogram-v3'), 'Ideogram can lock one face — it renders, clamped');
-  assert.ok(survivors.some((m) => m.id === 'gpt-image-1.5'));
+test('Recraft with likeness references renders for the look by default — and is skipped when the user says so', () => {
+  const refs = ['mom.png', 'girl.png', 'dog.png', 'dad.png'];
+  const reads = [
+    { kind: 'person' as const, name: 'woman' },
+    { kind: 'person' as const, name: 'girl' },
+    { kind: 'animal' as const, name: 'white terrier' },
+    { kind: 'person' as const, name: 'man' },
+  ];
+  // Default: the builder panel says "Uses your references for the look only" — the render matches it.
+  const def = gate1Filter(req({ references: refs, referenceReads: reads }), allKeys);
+  assert.ok(def.survivors.some((m) => m.id === 'recraft-v4.1'));
+  assert.ok(def.survivors.some((m) => m.id === 'ideogram-v3'), 'Ideogram keeps one likeness — it renders');
+
+  // The user picked "Leave Recraft out" → skipped before spend, with that reason.
+  const off = gate1Filter(req({ references: refs, referenceReads: reads, referenceChoices: { 'recraft-v4.1': { mode: 'skip' } } }), allKeys);
+  const recraft = off.dropped.find((d) => d.modelId === 'recraft-v4.1');
+  assert.equal(recraft?.reason, 'ref_skipped');
+  assert.match(recraft?.detail ?? '', /you chose not to render Recraft/);
+  assert.ok(off.survivors.some((m) => m.id === 'gpt-image-1.5'));
 });
 
 test('Recraft survives when a reference is TAGGED style — that is a channel it has', () => {

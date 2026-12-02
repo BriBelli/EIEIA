@@ -11,8 +11,8 @@
 
 import './adapters';
 import { getModel } from './model-registry';
-import { planReferences, referenceCapacity } from './reference-planning';
-import type { SlotRole } from './model-registry';
+import { referenceCapacity } from './reference-planning';
+import { describeModelUse, inputsFrom, planForModel, shortLabel } from './reference-choices';
 import { getExecutor } from './executor';
 import { selectModels } from '../agents/model-agent';
 import { type RoutingRequest, type RoutingDecision } from './routing';
@@ -75,6 +75,8 @@ function dropDetail(d: { modelId: string; reason: string; detail?: string }, ref
   const cap = m?.maxReferenceImages ?? 1;
   switch (d.reason) {
     case 'ref_capacity': return { modelId: d.modelId, label, reason: `holds ${cap} reference${cap === 1 ? '' : 's'}, you attached ${refCount}` };
+    case 'unavailable':
+    case 'ref_skipped':
     case 'ref_unusable': return { modelId: d.modelId, label, reason: d.detail ?? `can't use any of these ${refCount} references` };
     case 'no_key': return { modelId: d.modelId, label, reason: 'no API key configured' };
     case 'no_edit': return { modelId: d.modelId, label, reason: 'no edit / reference path' };
@@ -92,6 +94,17 @@ export async function* coordinateImage(
   opts: CoordinateOptions = {}
 ): AsyncIterable<CoordEvent> {
   const maxCost = opts.maxCostUsd ?? DEFAULT_MAX_COST_USD;
+
+  // READ THE REFERENCES before anything is routed — what each one is decides which models can use it
+  // and which channel it goes in. Cached by content, so the builder's live panel already paid for this.
+  if (req.references && req.references.length > 0 && !req.referenceReads) {
+    try {
+      const { readReferences } = await import('./reference-understanding');
+      req = { ...req, referenceReads: await readReferences(req.references) };
+    } catch {
+      /* unread references are still sent as general references */
+    }
+  }
 
   // Ask the MODEL AGENT for the model(s) + fan-out (it restricts to configured providers + ranks).
   let decision: RoutingDecision | null;
@@ -180,17 +193,24 @@ export async function* coordinateImage(
     // actual slots up to their documented caps, fall back to a compatible channel rather than bench,
     // and surface every compromise + usage fact BEFORE spending). See reference-planning.ts.
     const allRefs = fittedRefs ?? [];
-    // Roles come from the user's tagging on each thumbnail (index-aligned). The planner maps them
-    // onto THIS model's real channels — falling back gracefully when it has no such channel.
-    const plan = planReferences(
-      model,
-      allRefs.map((url, i) => ({ url, role: req.referenceRoles?.[i] as SlotRole | undefined })),
-    );
+    // The SAME per-model plan the builder's panel showed (planForModel), including the user's answers.
+    const inputs = inputsFrom(allRefs, req.referenceRoles, req.referenceReads);
+    const mp = planForModel(model, inputs, req.referenceChoices?.[model.id]);
+    const plan = mp.plan;
+    // ONE plain line per model that couldn't use everything — the same words the builder panel showed.
+    // (The planner's per-image "no dedicated character channel — sending it as …" notes were channel
+    // jargon repeated once per photo; the panel explains each model before the render instead.)
+    const view = describeModelUse(model, inputs, req.referenceChoices?.[model.id]);
+    if (allRefs.length > 0 && view.tone !== 'good') push({ type: 'notice', message: `${shortLabel(model)}: ${view.headline}.` });
     const modelRefs = plan.planned.map((p) => p.url);
     // Carry the SLOT ASSIGNMENT to the adapter, not just the urls. This is the whole point of the
     // typed-slot research: which channel each image goes into is what makes a reference do its job.
-    const slotted = plan.planned.map((p) => ({ url: p.url, param: p.param, role: p.slotRole }));
-    for (const notice of plan.notices) push({ type: 'notice', message: notice });
+    const slotted = plan.planned.map((p) => ({
+      url: p.url,
+      param: p.param,
+      role: p.slotRole,
+      ...(typeof p.index === 'number' && req.referenceReads?.[p.index]?.name ? { name: req.referenceReads[p.index]!.name } : {}),
+    }));
     // Per-model lifecycle record: wall time + delivered count → a terminal model_done / model_error,
     // so the UI can show each model's true state (still cooking vs settled vs failed) — never inferred.
     const t0 = Date.now();
@@ -211,7 +231,20 @@ export async function* coordinateImage(
           // a STALE one — the provider rejects both. From outside it is trivial: read the file and
           // compare. Three days were lost to that distinction once.
           const hint = ev.reason === 'no_key' ? authFailureHint(model.envKey) : undefined;
-          push({ type: 'model_error', modelId: model.id, reason: ev.reason, detail: hint ?? ev.detail });
+          // The provider says this model id is no longer served → retire it now (reversible: the next
+          // refresh that sees it again un-retires it) and say so plainly, instead of failing every render.
+          let gone: string | undefined;
+          try {
+            const { MODEL_GONE, retireOnProviderEvidence } = await import('../agents/model-maintenance');
+            if (ev.detail && MODEL_GONE.test(ev.detail)) {
+              gone = `${shortLabel(model)} has been retired by ${model.provider === 'openai' ? 'OpenAI' : 'its provider'} — it's been removed from the model list. Pick another model.`;
+              const { getDb } = await import('../db');
+              await retireOnProviderEvidence(await getDb(), model.id, model.provider, Date.now());
+            }
+          } catch {
+            /* retiring is housekeeping — the error below still reports */
+          }
+          push({ type: 'model_error', modelId: model.id, reason: ev.reason, detail: hint ?? gone ?? ev.detail });
         }
       }
     } catch (err) {

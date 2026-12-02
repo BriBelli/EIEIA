@@ -58,7 +58,7 @@ class OpenAIExecutor implements ImageExecutor {
       return;
     }
 
-    const model = API_MODEL[req.modelId] ?? 'gpt-image-1.5';
+    const model = API_MODEL[req.modelId] ?? 'gpt-image-2.5-flare'; // 1.5 retired by OpenAI 2026-12-02
     const n = Math.max(1, req.n);
     const size = sizeFor(req.aspectRatio);
 
@@ -114,7 +114,14 @@ class OpenAIExecutor implements ImageExecutor {
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
       if (detail) console.warn(`[openai] ${res.status}: ${detail.slice(0, 300)}`);
-      yield { type: 'error', reason: reasonForStatus(res.status), detail: detail.slice(0, 200) || undefined };
+      // OpenAI's own sentence, not the JSON envelope around it.
+      let message = detail;
+      try {
+        message = (JSON.parse(detail) as { error?: { message?: string } }).error?.message ?? detail;
+      } catch {
+        /* not JSON — keep the raw text */
+      }
+      yield { type: 'error', reason: reasonForStatus(res.status), detail: message.slice(0, 200) || undefined };
       return;
     }
 

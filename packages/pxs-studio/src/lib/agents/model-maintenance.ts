@@ -384,3 +384,37 @@ export async function researchWithClaude(d: Discovery, client?: Anthropic): Prom
 export function liveMaintenanceDeps(now: number): MaintenanceDeps {
   return { now, research: (d) => researchWithClaude(d) };
 }
+
+/**
+ * RETIRE ON PROVIDER EVIDENCE. The ghost path above waits for three listing misses — right for a model
+ * that merely dropped out of a listing (listings are flaky). But a provider ANSWERING a render with
+ * "the model does not exist" is not a flaky listing; it is the provider telling us. Waiting three
+ * days meant every render in between paid for nothing and failed (GPT Image 1.5, 2026-12-02).
+ *
+ * Same card, same reversibility: the RESET path un-retires it the moment a refresh confirms it again.
+ */
+export async function retireOnProviderEvidence(repo: Repository, modelId: string, provider: string, now: number): Promise<void> {
+  const cards = await loadCards(repo);
+  const existing = cards.get(modelId);
+  if (existing && existing.origin === 'seed_override') {
+    if (!existing.retired) await repo.update<ModelCard>('model_card', existing.id, { retired: true, updated_at: now });
+    return;
+  }
+  if (existing) return; // a discovered card — the maintenance pass owns those
+  await putCard(repo, {
+    id: `model_card:${modelId}`,
+    created_at: now,
+    updated_at: now,
+    model_id: modelId,
+    provider,
+    card: null,
+    origin: 'seed_override',
+    confidence: 'high',
+    miss_count: DEFAULT_RETIRE_THRESHOLD,
+    retired: true,
+    researched_at: now,
+  });
+}
+
+/** A provider's own words for "that model id is not served". */
+export const MODEL_GONE = /\bmodel\b[^\n]{0,60}?\b(does not exist|not found|is not available|has been (deprecated|retired|removed))|model_not_found|unknown model/i;

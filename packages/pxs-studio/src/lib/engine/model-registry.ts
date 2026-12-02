@@ -454,7 +454,7 @@ export const IMAGE_MODELS: ImageModel[] = [
     capabilities: ['vector', 'text_in_image', 'high_resolution'],
     bestFor: ['vector art', 'logos', 'icons', 'brand systems', 'flat design', 'SVG output'],
     supportsEditing: true,
-    maxReferenceImages: 1,
+    maxReferenceImages: 10, // style images per POST /v1/styles — "The max number of images is 10." (Recraft API docs, 2026-12-02)
     aspectRatios: ['1:1', '16:9', '9:16', '4:3', '3:4'],
     costPerImageUsd: [0.035, 0.08],
     maxBatchN: 1,

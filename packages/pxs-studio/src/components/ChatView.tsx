@@ -302,6 +302,16 @@ export default function ChatView({ initialPrompt }: Props) {
     return local.map((l) => serverCompiled.find((sc) => sc.modelId === l.modelId) ?? l);
   }, [builder, fanConfig, genFan, partValues, overrides, serverCompiled]);
 
+  /** The models the reference panel plans: manual → the picks; auto → the last run's fan, else the lead. */
+  const fanModelIdsForPlan = useMemo<string[]>(() => {
+    const ids =
+      fanConfig.mode === 'manual'
+        ? fanConfig.models
+        : genFan.filter((f) => f.state !== 'skipped').map((f) => f.modelId).filter((x): x is string => !!x);
+    const lead = builder?.block.modelId;
+    return ids.length > 0 ? Array.from(new Set(ids)) : lead ? [lead] : [];
+  }, [fanConfig, genFan, builder?.block.modelId]);
+
   const activeLens = lenses?.find((l) => l.modelId === (activeLensId ?? lenses[0]?.modelId));
   const isLeadLens = !lenses || !activeLens || activeLens.modelId === lenses[0]?.modelId;
 
@@ -673,13 +683,15 @@ export default function ChatView({ initialPrompt }: Props) {
                   highlight={lastEdit}
                   busy={generating}
                   initialRefs={latestRefs}
-                  onRender={(prompt, references, referenceRoles) => {
+                  fanModelIds={fanModelIdsForPlan}
+                  fanAuto={fanConfig.mode === 'auto'}
+                  onRender={(prompt, references) => {
                     // Same graceful gate as submit — Render is a creative-section execute path.
                     if (isModelAgentBlockingNow()) {
                       toastManager.info('The model agent is warming up — one moment…');
                       return;
                     }
-                    send(prompt, references, undefined, undefined, referenceRoles);
+                    send(prompt, references);
                   }}
                 />
               </aside>

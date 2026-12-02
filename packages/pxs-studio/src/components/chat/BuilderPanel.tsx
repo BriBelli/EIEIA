@@ -22,18 +22,8 @@ import { PromptString } from './PromptString';
 import type { CraftResult } from '../../lib/agents/model-agent/craft-critique';
 import type { CraftRollup } from '../../lib/agents/model-agent/craft-rollup';
 import type { CompiledPrompt } from '../../lib/engine/prompt-compile';
-import type { SlotRole } from '../../lib/engine/model-registry';
-
-/** The roles a user can assign to an attached reference (the subset worth offering by hand). */
-type ReferenceRole = Extract<SlotRole, 'general' | 'character' | 'style' | 'object'>;
-const ROLE_LABEL: Record<ReferenceRole, string> = {
-  general: 'a general reference',
-  character: 'the character to keep consistent',
-  style: 'the style to apply',
-  object: 'an object to reproduce',
-};
-/** Two letters, because the control lives on a 52px thumbnail. */
-const ROLE_SHORT: Record<ReferenceRole, string> = { general: 'REF', character: 'CHR', style: 'STY', object: 'OBJ' };
+import type { ReferenceRead } from '../../lib/engine/reference-choices';
+import { ReferencePlan, kindWord } from './ReferencePlan';
 
 export interface BuilderPanelProps {
   block: A2UIBuilderBlock;
@@ -71,7 +61,11 @@ export interface BuilderPanelProps {
   /** The Agent's most recent part edit (the COUPLING) — flashes + scrolls that part into view. */
   highlight?: { id: string; n: number } | null;
   /** Assemble → generate: hands the composed prompt + attached references to the image agent. */
-  onRender: (prompt: string, references: string[], referenceRoles?: ReferenceRole[]) => void;
+  onRender: (prompt: string, references: string[]) => void;
+  /** The models this render goes to — the reference panel plans each one. */
+  fanModelIds?: string[];
+  /** Auto mode: the router picks at render time, so the panel is a preview. */
+  fanAuto?: boolean;
   /** Why rendering is unavailable right now (budget exhausted). Absent → rendering is allowed.
    *  Stated rather than silently disabling a button: an inert control with no reason is the worst
    *  version of this, because the user cannot tell whether it is broken or they are blocked. */
@@ -258,11 +252,10 @@ const CSS = `
 .pxc-build-thumb { position: relative; width: 52px; height: 52px; border-radius: var(--a2ui-radius-md); overflow: hidden;
   box-shadow: 0 0 0 1px var(--pxs-border-subtle); }
 .pxc-build-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.pxc-thumb-role { position: absolute; left: 0; right: 0; bottom: 0; height: 15px; border: none; cursor: pointer;
-  font-size: 8px; font-weight: var(--a2ui-font-semibold); letter-spacing: 0.06em;
-  background: rgba(0,0,0,0.62); color: var(--a2ui-text-tertiary); }
-.pxc-thumb-role[data-role='character'], .pxc-thumb-role[data-role='style'], .pxc-thumb-role[data-role='object'] { color: var(--a2ui-accent); }
-.pxc-thumb-role:hover { background: rgba(0,0,0,0.8); color: var(--a2ui-text-primary); }
+/* What the system READ each image as — a caption, not a control. Nobody tags their photos. */
+.pxc-thumb-kind { position: absolute; left: 0; right: 0; bottom: 0; height: 15px; line-height: 15px; text-align: center;
+  font-size: 9px; font-weight: var(--a2ui-font-semibold); letter-spacing: 0.03em;
+  background: rgba(0,0,0,0.62); color: var(--a2ui-text-secondary); pointer-events: none; }
 .pxc-build-thumb .pxc-thumb-x { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border: none; border-radius: var(--a2ui-radius-full);
   background: var(--a2ui-glass-dark); backdrop-filter: blur(6px); color: var(--a2ui-text-primary); cursor: pointer;
   display: flex; align-items: center; justify-content: center; }
@@ -310,7 +303,7 @@ function QualityRing({ value, band }: { value: number; band: ScoreBand }) {
 export function BuilderPanel({
   block, values, score, craft, onCritique, onCritiqueAll, critiquing, lenses, activeLensId,
   onSelectLens, lensScores, rollup, onRevertLens, onValueChange, highlight, onRender, busy,
-  initialRefs, budgetBlock, onEditPart,
+  initialRefs, budgetBlock, onEditPart, fanModelIds, fanAuto,
 }: BuilderPanelProps) {
   // Lens strip overflow — the fade is dropped once there is nothing further to scroll to.
   const lensStripRef = useRef<HTMLDivElement | null>(null);
@@ -343,18 +336,10 @@ export function BuilderPanel({
   // Values are CONTROLLED (owned by ChatView, shared with the center prompt). A chip APPENDS to the
   // field (comma-joined, de-duped); typing edits directly. The recommendation is the placeholder.
   const [refs, setRefs] = useState<string[]>(() => initialRefs ?? []);
-  /** What each attached image is FOR, index-aligned with `refs`. This is the fact that decides
-   *  whether a reference works: a face tagged `character` reaches Ideogram's character channel and
-   *  is named as the character in Gemini's/FLUX's prompt, instead of being read as a mood board.
-   *  Defaults to 'general' so attaching without thinking behaves exactly as it always has. */
-  const [refRoles, setRefRoles] = useState<ReferenceRole[]>(() => (initialRefs ?? []).map(() => 'general'));
-  const cycleRole = (i: number) =>
-    setRefRoles((r) => {
-      const next = [...r];
-      const order: ReferenceRole[] = ['general', 'character', 'style', 'object'];
-      next[i] = order[(order.indexOf(next[i] ?? 'general') + 1) % order.length];
-      return next;
-    });
+  /** What the server READ each attached image to be (person / pet / object / setting / style) —
+   *  index-aligned with `refs`. It decides which channel each image goes in on every model; the user
+   *  never tags anything (the old CHR/STY cycler made them learn the models). */
+  const [reads, setReads] = useState<(ReferenceRead | null)[]>([]);
 
   // THE COUPLING (visual): when the Agent edits a part, flash it + scroll it into view so you SEE
   // the change land. `highlight.n` bumps every edit, so re-editing the same part re-triggers.
@@ -382,10 +367,7 @@ export function BuilderPanel({
       const reader = new FileReader();
       reader.onload = () => {
         const url = typeof reader.result === 'string' ? reader.result : '';
-        if (url) {
-          setRefs((r) => [...r, url]);
-          setRefRoles((r) => [...r, 'general']);
-        }
+        if (url) setRefs((r) => [...r, url]);
       };
       reader.readAsDataURL(file);
     });
@@ -633,37 +615,37 @@ export function BuilderPanel({
           {refs.length > 0 && (
             <div className="pxc-build-thumbs">
               {refs.map((src, i) => {
-                const role = refRoles[i] ?? 'general';
+                const kind = reads.length === refs.length ? kindWord(reads[i]) : undefined;
                 return (
                   <span key={i} className="pxc-build-thumb">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={src} alt="reference" />
+                    <img src={src} alt={reads[i]?.name ?? 'reference'} title={reads[i]?.name} />
                     <button
                       type="button"
                       aria-label="Remove"
                       className="pxc-thumb-x"
                       onClick={() => {
                         setRefs((r) => r.filter((_, j) => j !== i));
-                        setRefRoles((r) => r.filter((_, j) => j !== i));
+                        setReads([]);
                       }}
                     >
                       <Icon name="x" size={11} />
                     </button>
-                    {/* Tap to say what this image is for. One control, cycling — a dropdown per
-                        thumbnail would dominate a 52px tile. */}
-                    <button
-                      type="button"
-                      className="pxc-thumb-role"
-                      data-role={role}
-                      onClick={() => cycleRole(i)}
-                      title={`Used as: ${ROLE_LABEL[role]} — tap to change`}
-                    >
-                      {ROLE_SHORT[role]}
-                    </button>
+                    {kind && <span className="pxc-thumb-kind">{kind}</span>}
                   </span>
                 );
               })}
             </div>
+          )}
+          {/* THE GENERATED FORM — per model, what it will do with these images, and a field only where
+              there is a real decision (which likeness Ideogram keeps; Recraft for the look or left out). */}
+          {block.media === 'image' && (
+          <ReferencePlan
+            refs={refs}
+            modelIds={fanModelIds && fanModelIds.length > 0 ? fanModelIds : block.modelId ? [block.modelId] : []}
+            auto={fanAuto}
+            onReads={setReads}
+          />
           )}
           {block.model && block.model.supports.length > 0 && (
             /* Capability detail is REACHABLE, not RESIDENT — it was a permanent paragraph of dense
@@ -746,7 +728,7 @@ export function BuilderPanel({
 
         {budgetBlock && <div className="pxc-build-blocked">{budgetBlock}</div>}
         <div className="pxc-build-foot">
-          <Button variant="primary" size="md" type="button" disabled={!canRender} onClick={() => onRender(assemble(), refs, refRoles)}>
+          <Button variant="primary" size="md" type="button" disabled={!canRender} onClick={() => onRender(assemble(), refs)}>
             <Icon name="sparkles" size={15} /> Render
           </Button>
         </div>

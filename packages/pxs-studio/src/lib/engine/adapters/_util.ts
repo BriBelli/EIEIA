@@ -52,12 +52,12 @@ export function reasonForStatus(status: number): GenErrorReason {
  * plain prompt is never padded with boilerplate.
  */
 export function referenceLegend(
-  slotted: { url: string; role: string }[] | undefined,
+  slotted: { url: string; role: string; name?: string }[] | undefined,
   refs: string[] | undefined,
 ): string {
-  const list = slotted?.length ? slotted : (refs ?? []).map((url) => ({ url, role: 'general' }));
+  const list: { url: string; role: string; name?: string }[] = slotted?.length ? slotted : (refs ?? []).map((url) => ({ url, role: 'general' }));
   if (list.length === 0) return '';
-  if (list.every((r) => r.role === 'general' || r.role === 'subject')) return '';
+  if (list.every((r) => (r.role === 'general' || r.role === 'subject') && !r.name)) return '';
 
   const WORDS: Record<string, string> = {
     character: 'the character to keep consistent',
@@ -67,6 +67,8 @@ export function referenceLegend(
     sketch: 'the sketch/layout to render from',
     general: 'a reference',
   };
-  const lines = list.map((r, i) => `Image ${i + 1}: ${WORDS[r.role] ?? WORDS.general}.`);
+  // With a name, the line says WHO as well as what for — "Image 2: white West Highland terrier — the
+  // character to keep consistent." That is how a multi-subject prompt maps each subject to its image.
+  const lines = list.map((r, i) => `Image ${i + 1}: ${r.name ? `${r.name} — ` : ''}${WORDS[r.role] ?? WORDS.general}.`);
   return `\n\nReference images — ${lines.join(' ')}`;
 }
